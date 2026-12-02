@@ -1,5 +1,6 @@
 "use client";
 
+import { authenticatedFetch } from "@/lib/authenticatedFetch";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import ToolReviews from "@/components/ToolReviews";
@@ -615,7 +616,7 @@ export default function ToolDetailsPage() {
         );
 
         const response =
-          await fetch(
+          await authenticatedFetch(
             `${apiUrl}/api/diy/rental-requests`,
             {
               method: "POST",

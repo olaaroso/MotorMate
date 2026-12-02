@@ -1,5 +1,6 @@
 "use client";
 
+import { authenticatedFetch } from "@/lib/authenticatedFetch";
 import {
   useCallback,
   useEffect,
@@ -148,8 +149,8 @@ export default function GaragePage() {
       try {
         setGarageLoading(true);
 
-        const response = await fetch(
-            `${apiUrl}/api/vin/vehicles/${user.uid}`
+        const response = await authenticatedFetch(
+          `${apiUrl}/api/vin/vehicles/${user.uid}`
         );
 
         if (!response.ok) {
@@ -265,7 +266,7 @@ export default function GaragePage() {
         };
       }
 
-      const response = await fetch(endpoint, {
+      const response = await authenticatedFetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),

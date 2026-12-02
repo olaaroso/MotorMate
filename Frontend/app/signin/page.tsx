@@ -5,12 +5,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { signInWithEmailAndPassword } from "firebase/auth";
+import { sendPasswordResetEmail, signInWithEmailAndPassword, signOut } from "firebase/auth";
 import { doc, getDoc } from "firebase/firestore";
 
 import { auth, db } from "@/lib/firebase";
 
-const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 
 export default function SigninPage() {
   const router = useRouter();
@@ -18,8 +17,6 @@ export default function SigninPage() {
   const [loading, setLoading] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
   const [resetEmail, setResetEmail] = useState("");
-  const [verifyName, setVerifyName] = useState("");
-  const [resetNewPassword, setResetNewPassword] = useState("");
   const [resetLoading, setResetLoading] = useState(false);
   const [resetError, setResetError] = useState("");
   const [resetSuccess, setResetSuccess] = useState("");
@@ -46,6 +43,7 @@ export default function SigninPage() {
       const userDoc = await getDoc(doc(db, "users", user.uid));
 
       if (!userDoc.exists()) {
+        await signOut(auth);
         setError("Your account exists, but your MotorMate profile was not found.");
         return;
       }
@@ -74,30 +72,21 @@ export default function SigninPage() {
     }
   }
 
-  async function handleDirectReset(event: React.FormEvent<HTMLFormElement>) {
+  async function handleEmailReset(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setResetError("");
     setResetSuccess("");
     setResetLoading(true);
 
     try {
-      const response = await fetch(`${apiUrl}/api/auth/reset-password-direct`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: resetEmail.trim(),
-          verification_name: verifyName.trim(),
-          new_password: resetNewPassword,
-        }),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(data.detail || "Password reset failed.");
+      await sendPasswordResetEmail(auth, resetEmail.trim());
+      setResetSuccess("If that email is registered, check your inbox for a password reset link.");
+    } catch (error) {
+      if ((error as { code?: string }).code === "auth/user-not-found") {
+        setResetSuccess("If that email is registered, check your inbox for a password reset link.");
+      } else {
+        setResetError("Could not send the email. Check the address and try again.");
       }
-      setResetSuccess("Password updated! You can now log in with your new password.");
-      setResetNewPassword("");
-    } catch (err) {
-      setResetError(err instanceof Error ? err.message : "Could not reset password.");
     } finally {
       setResetLoading(false);
     }
@@ -225,10 +214,10 @@ export default function SigninPage() {
               <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
                 <h3 className="text-xl font-bold text-[#001F3F]">Reset Password</h3>
                 <p className="mt-1 text-sm text-gray-600">
-                  Verify your account email and registered first name (or shop name) to set a new password immediately.
+                  Enter your account email to receive a password reset link.
                 </p>
 
-                <form onSubmit={handleDirectReset} className="mt-4 space-y-4">
+                <form onSubmit={handleEmailReset} className="mt-4 space-y-4">
                   <div>
                     <label className="block text-xs font-semibold uppercase text-gray-600">
                       Account Email
@@ -238,34 +227,6 @@ export default function SigninPage() {
                         required
                         value={resetEmail}
                         onChange={(e) => setResetEmail(e.target.value)}
-                        className="mt-1 w-full rounded-lg border border-gray-300 px-3.5 py-2.5 text-sm text-black outline-none focus:border-[#001F3F]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold uppercase text-gray-600">
-                      First Name or Shop Name
-                    </label>
-                    <input
-                        type="text"
-                        required
-                        value={verifyName}
-                        onChange={(e) => setVerifyName(e.target.value)}
-                        placeholder="Enter your registered first name"
-                        className="mt-1 w-full rounded-lg border border-gray-300 px-3.5 py-2.5 text-sm text-black outline-none focus:border-[#001F3F]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold uppercase text-gray-600">
-                      New Password (min 6 characters)
-                    </label>
-                    <input
-                        type="password"
-                        required
-                        minLength={6}
-                        value={resetNewPassword}
-                        onChange={(e) => setResetNewPassword(e.target.value)}
                         className="mt-1 w-full rounded-lg border border-gray-300 px-3.5 py-2.5 text-sm text-black outline-none focus:border-[#001F3F]"
                     />
                   </div>
@@ -286,7 +247,7 @@ export default function SigninPage() {
                         disabled={resetLoading}
                         className="rounded-lg bg-[#001F3F] px-5 py-2 text-sm font-semibold text-white hover:bg-[#003366] disabled:opacity-60"
                     >
-                      {resetLoading ? "Resetting..." : "Set New Password"}
+                      {resetLoading ? "Sending..." : "Send Reset Email"}
                     </button>
                   </div>
                 </form>

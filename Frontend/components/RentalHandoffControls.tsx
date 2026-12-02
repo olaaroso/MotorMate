@@ -2,6 +2,8 @@
 
 import type { PhotoRequirement } from "./PhotoRequirementsEditor";
 import QRHandoffButton from "./QRHandoffButton";
+
+import { authenticatedFetch } from "@/lib/authenticatedFetch";
 import { useState } from "react";
 import { auth } from "@/lib/firebase";
 import { AlertTriangle, Loader2, PackageCheck, PackageOpen, RotateCcw, Upload, Star } from "lucide-react";
@@ -96,7 +98,7 @@ export default function RentalHandoffControls({ rental, role, onUpdated }: Props
     try {
       const photo_urls = role === "borrower" ? await Promise.all(Object.keys(files).map(Number).sort((a,b)=>a-b).map(i=>uploadPhoto(files[i]))) : [];
       const key = role === "owner" ? "owner_id" : "renter_id";
-      const response = await fetch(
+      const response = await authenticatedFetch(
         `${API}/api/diy/rental-requests/${encodeURIComponent(rental.id)}/${action}?${key}=${encodeURIComponent(user.uid)}`,
         {
           method: "PATCH",
@@ -127,7 +129,7 @@ export default function RentalHandoffControls({ rental, role, onUpdated }: Props
       const url = path === "handoff/report"
         ? `${API}/api/diy/rental-requests/${encodeURIComponent(rental.id)}/${path}?role=${role}&user_id=${encodeURIComponent(user.uid)}`
         : `${API}/api/diy/rental-requests/${encodeURIComponent(rental.id)}/${path}?${key}=${encodeURIComponent(user.uid)}`;
-      const response = await fetch(url, { method: "PATCH", headers: { "Content-Type": "application/json" },
+      const response = await authenticatedFetch(url, { method: "PATCH", headers: { "Content-Type": "application/json" },
         ...(body ? { body: JSON.stringify(body) } : {}) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || "Unable to update rental.");

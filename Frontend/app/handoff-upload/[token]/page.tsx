@@ -19,20 +19,30 @@ function getApiBase() {
     return "http://127.0.0.1:8000";
 }
 
-function compressImageToDataUrl(file: File, maxWidth = 1200): Promise<string> {
+function compressImageToDataUrl(file: File, count: number, maxSide = 1200): Promise<string> {
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => {
             const img = new Image();
             img.onload = () => {
-                const scale = Math.min(1, maxWidth / img.width);
+                const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
                 const canvas = document.createElement("canvas");
-                canvas.width = Math.round(img.width * scale);
-                canvas.height = Math.round(img.height * scale);
+                canvas.width = Math.max(1, Math.round(img.width * scale));
+                canvas.height = Math.max(1, Math.round(img.height * scale));
                 const ctx = canvas.getContext("2d");
                 if (!ctx) return reject(new Error("Canvas unavailable"));
                 ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-                resolve(canvas.toDataURL("image/jpeg", 0.82));
+                const limit = Math.min(1024 * 1024, Math.floor(3 * 1024 * 1024 / count));
+                let dataUrl = "";
+                for (const quality of [0.82, 0.65, 0.45, 0.3]) {
+                    dataUrl = canvas.toDataURL("image/jpeg", quality);
+                    if (dataUrl.length <= limit) break;
+                }
+                if (dataUrl.length > limit) {
+                    reject(new Error("Choose a smaller condition photo."));
+                    return;
+                }
+                resolve(dataUrl);
             };
             img.onerror = () => reject(new Error("Invalid image file"));
             img.src = reader.result as string;
@@ -63,7 +73,10 @@ export default function MobileHandoffUploadPage() {
 
     useEffect(() => {
         if (!token) return;
-        fetch(`${getApiBase()}/api/diy/qr-session/${token}`)
+        fetch(`${getApiBase()}/api/diy/qr-session/${token}`, {
+            cache: "no-store",
+            referrerPolicy: "no-referrer",
+        })
             .then(async (res) => {
                 const data = await res.json().catch(() => ({}));
                 if (!res.ok) throw new Error(data.detail || "Invalid or expired QR link.");
@@ -79,10 +92,12 @@ export default function MobileHandoffUploadPage() {
         if (!file) return;
         setError("");
         try {
-            const compressed = await compressImageToDataUrl(file);
+            if (file.size > 12 * 1024 * 1024) throw new Error("Choose a photo smaller than 12 MB.");
+            const compressed = await compressImageToDataUrl(file, requirements.length);
             setPreviews(old=>({...old,[index]:compressed}));
-        } catch {
-            setError("Could not process that photo. Please try another.");
+        } catch (err) {
+            setPreviews(old => ({ ...old, [index]: "" }));
+            setError(err instanceof Error ? err.message : "Could not process that photo.");
         }
     };
 
@@ -94,16 +109,11 @@ export default function MobileHandoffUploadPage() {
         setError("");
 
         try {
-            const cloud = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
-            const preset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET;
-            if (!cloud || !preset) throw new Error("Cloudinary upload is not configured.");
-            const photo_urls = await Promise.all(requirements.map(async (_,i)=>{
-                const form = new FormData(); form.append("file",previews[i]); form.append("upload_preset",preset);
-                const response = await fetch(`https://api.cloudinary.com/v1_1/${cloud}/image/upload`,{method:"POST",body:form});
-                const data = await response.json(); if (!response.ok || !data.secure_url) throw new Error("Photo upload failed."); return data.secure_url as string;
-            }));
+            const photo_urls = requirements.map((_, index) => previews[index]);
             const res = await fetch(`${getApiBase()}/api/diy/qr-session/${token}/complete`, {
                 method: "POST",
+                cache: "no-store",
+                referrerPolicy: "no-referrer",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     photo_urls,

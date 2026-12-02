@@ -5,8 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { createUserWithEmailAndPassword } from "firebase/auth";
-import { doc, serverTimestamp, setDoc } from "firebase/firestore";
+import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from "firebase/auth";
+import { doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
 
 import { auth, db } from "@/lib/firebase";
 
@@ -45,14 +45,15 @@ export default function SignupPage() {
     }
 
     try {
-      // Create Firebase Authentication account
-      const userCredential = await createUserWithEmailAndPassword(
-        auth,
-        email,
-        password
-      );
-
-      const user = userCredential.user;
+      const credential = await createUserWithEmailAndPassword(auth, email, password)
+        .catch(async (error) => {
+          if (error.code !== "auth/email-already-in-use") throw error;
+          // Resume registration only after proving ownership of an unfinished account.
+          const existing = await signInWithEmailAndPassword(auth, email, password);
+          if ((await getDoc(doc(db, "users", existing.user.uid))).exists()) throw error;
+          return existing;
+        });
+      const user = credential.user;
 
       // Store extra MotorMate information in Firestore
       await setDoc(doc(db, "users", user.uid), {
@@ -62,10 +63,10 @@ export default function SignupPage() {
         createdAt: serverTimestamp(),
       });
 
-      // Send user to dashboard after successful signup
+      await signOut(auth);
       router.push("/signin");
     } catch (error) {
-      console.error(error);
+      await signOut(auth).catch(() => {});
 
       if (error instanceof Error) {
         if (error.message.includes("auth/email-already-in-use")) {

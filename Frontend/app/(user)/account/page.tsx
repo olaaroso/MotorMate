@@ -4,12 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   EmailAuthProvider,
-  deleteUser,
+  signOut,
   onAuthStateChanged,
   reauthenticateWithCredential,
   updatePassword,
 } from "firebase/auth";
-import { deleteDoc, doc, getDoc, setDoc } from "firebase/firestore";
+import { doc, getDoc, setDoc } from "firebase/firestore";
 import {
   AlertTriangle,
   Camera,
@@ -155,11 +155,11 @@ export default function AccountSettingsPage() {
     try {
       const formData = new FormData();
       formData.append("file", file);
-      formData.append("upload_preset", "motormate_tools");
-      const response = await fetch("https://api.cloudinary.com/v1_1/omki7dtk/image/upload", {
-        method: "POST",
-        body: formData,
-      });
+      const cloud = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
+      const preset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET;
+      if (!cloud || !preset) throw new Error("Profile photo uploads are not configured.");
+      formData.append("upload_preset", preset);
+      const response = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(cloud)}/image/upload`, { method: "POST", body: formData });
       const result = await response.json();
       if (!response.ok || !result.secure_url) throw new Error("Photo upload failed");
       setProfileImage(result.secure_url);
@@ -223,13 +223,16 @@ export default function AccountSettingsPage() {
       const credential = EmailAuthProvider.credential(user.email, deletePassword);
       await reauthenticateWithCredential(user, credential);
 
-      // Best-effort cleanup in backend MongoDB and Firestore
-      await fetch(`${apiUrl}/api/auth/account/${encodeURIComponent(user.uid)}`, {
+      const token = await user.getIdToken(true);
+      const response = await fetch(`${apiUrl}/api/auth/account`, {
         method: "DELETE",
-      }).catch(() => {});
-      await deleteDoc(doc(db, "users", user.uid)).catch(() => {});
-
-      await deleteUser(user);
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}));
+        throw new Error(result.detail || "Deletion could not be requested. Please try again.");
+      }
+      await signOut(auth);
       router.push("/signin");
     } catch (err: any) {
       if (err?.code === "auth/wrong-password" || err?.code === "auth/invalid-credential") {
@@ -510,7 +513,7 @@ export default function AccountSettingsPage() {
                 <AlertTriangle size={20} /> Delete Account
               </h2>
               <p className="mt-1 text-sm text-gray-600">
-                Permanently remove your MotorMate account, vehicles, and personal profile data. This action cannot be undone.
+                Request permanent removal of your MotorMate account, vehicles, and personal profile data. Shared bookings and messages remain available to the other participant. This action cannot be undone.
               </p>
             </div>
             <button

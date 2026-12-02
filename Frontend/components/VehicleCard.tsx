@@ -1,5 +1,6 @@
 "use client";
 
+import { authenticatedFetch } from "@/lib/authenticatedFetch";
 import {
     useEffect,
     useState,
@@ -217,7 +218,7 @@ export default function VehicleCard({
             setPredictionLoading(true);
 
             try {
-                const response = await fetch(
+                const response = await authenticatedFetch(
                     `${apiUrl}/api/predict/vehicle/${vehicleId}?owner_id=${encodeURIComponent(
                         currentUserId
                     )}`,
@@ -248,18 +249,18 @@ export default function VehicleCard({
                     onPredictionUpdated?.(vehicleId, upcoming[0] || null);
 
                     if (
-                        data.model_profile?.climate_condition &&
+                        data.questionnaire?.climate_condition &&
                         !vehicle.climate_condition
                     ) {
                         onVehicleUpdated?.({
                             ...vehicle,
                             climate_condition:
-                            data.model_profile.climate_condition,
+                            data.questionnaire.climate_condition,
                             primary_usage:
-                                data.model_profile.primary_usage ||
+                                data.questionnaire.primary_usage ||
                                 vehicle.primary_usage,
                             recent_major_service:
-                                data.model_profile.recent_major_service ||
+                                data.questionnaire.recent_major_service ||
                                 vehicle.recent_major_service,
                         });
                     }
@@ -301,7 +302,7 @@ export default function VehicleCard({
         setDiagnosticsError("");
 
         try {
-            const response = await fetch(
+            const response = await authenticatedFetch(
                 `${apiUrl}/api/predict/vehicle/${vehicleId}`,
                 {
                     method: "POST",
@@ -392,7 +393,7 @@ export default function VehicleCard({
         }
 
         try {
-            const response = await fetch(
+            const response = await authenticatedFetch(
                 `${apiUrl}/api/vin/vehicles/${vehicleId}`,
                 {
                     method: "PATCH",
@@ -432,14 +433,16 @@ export default function VehicleCard({
             );
 
             if (hasUnlockedQuestionnaire) {
-                await fetch(`${apiUrl}/api/predict/vehicle/${vehicleId}`, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                        owner_id: currentUserId,
-                        mileage: Number(mileage),
-                    }),
-                }).catch(() => {});
+                try {
+                    const refresh = await authenticatedFetch(`${apiUrl}/api/predict/vehicle/${vehicleId}`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ owner_id: currentUserId, mileage: Number(mileage) }),
+                    });
+                    if (!refresh.ok) throw new Error("Prediction refresh failed.");
+                } catch {
+                    setDiagnosticsError("Vehicle saved. Re-run diagnostics to refresh the prediction.");
+                }
                 setServiceRevision((v) => v + 1);
             }
 
@@ -474,7 +477,7 @@ export default function VehicleCard({
         setDeleteError("");
 
         try {
-            const response = await fetch(
+            const response = await authenticatedFetch(
                 `${apiUrl}/api/vin/vehicles/${vehicleId}?owner_id=${encodeURIComponent(
                     currentUserId
                 )}`,
@@ -520,11 +523,13 @@ export default function VehicleCard({
             return;
         }
 
-        const cloudName =
-            process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME || "omki7dtk";
-        const uploadPreset =
-            process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET ||
-            "motormate_tools";
+        const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
+        const uploadPreset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET;
+        if (!cloudName || !uploadPreset) {
+            setDocError("Document uploads are not configured.");
+            event.target.value = "";
+            return;
+        }
 
         setDocUploading(true);
         setDocError("");
@@ -553,7 +558,7 @@ export default function VehicleCard({
             const finalName =
                 docTitle.trim() || file.name.replace(/\.[^/.]+$/, "");
 
-            const saveRes = await fetch(
+            const saveRes = await authenticatedFetch(
                 `${apiUrl}/api/vin/vehicles/${vehicleId}/documents`,
                 {
                     method: "POST",
@@ -603,7 +608,7 @@ export default function VehicleCard({
         setDocError("");
 
         try {
-            const res = await fetch(
+            const res = await authenticatedFetch(
                 `${apiUrl}/api/vin/vehicles/${vehicleId}/documents/${encodeURIComponent(
                     docId
                 )}?owner_id=${encodeURIComponent(currentUserId)}`,
@@ -1239,7 +1244,7 @@ export default function VehicleCard({
 
                                             <div className="flex shrink-0 items-center gap-1.5">
                                                 <a
-                                                    href={docItem.url}
+                                                    href={/^https?:\/\//i.test(docItem.url) ? docItem.url : undefined}
                                                     target="_blank"
                                                     rel="noopener noreferrer"
                                                     className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-[#001F3F] transition hover:bg-slate-50"

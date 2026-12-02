@@ -3,10 +3,11 @@ from typing import Optional
 from uuid import uuid4
 
 from bson import ObjectId
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.core.database import db_instance
+from app.core.firebase_auth import require_firebase_user, require_matching_uid, firebase_uid
 from app.services.vin_service import vin_decoder
 
 
@@ -37,19 +38,19 @@ class VehicleUpdateRequest(BaseModel):
     owner_id: Optional[str] = None
     current_mileage: Optional[int] = Field(None, ge=0)
     driving_habits: Optional[str] = None
-    climate_condition: Optional[str] = None
-    primary_usage: Optional[str] = None
-    recent_major_service: Optional[str] = None
     make: Optional[str] = None
     model: Optional[str] = None
     year: Optional[int] = None
+    climate_condition: Optional[str] = Field(None, max_length=80)
+    primary_usage: Optional[str] = Field(None, max_length=80)
+    recent_major_service: Optional[str] = Field(None, max_length=80)
 
 
 class VehicleDocumentCreate(BaseModel):
     owner_id: str
     name: str = Field(..., min_length=1, max_length=200)
     category: str = Field(default="Other", max_length=60)
-    url: str = Field(..., min_length=1)
+    url: str = Field(..., max_length=2048, pattern=r"^https://[^/\s]+/[^\s]+$")
     file_type: Optional[str] = None
 
 
@@ -70,9 +71,10 @@ def get_vehicles_collection():
 @router.post("/register")
 async def register_and_lookup_vin(
         request: VinRegistrationRequest,
+        current_user: dict = Depends(require_firebase_user),
 ):
     vin = request.vin.upper().strip()
-    owner_id = request.owner_id.strip()
+    owner_id = require_matching_uid(request.owner_id, current_user)
 
     if not owner_id:
         raise HTTPException(
@@ -165,8 +167,9 @@ async def register_and_lookup_vin(
 @router.post("/manual")
 async def register_manual_vehicle(
         request: ManualVehicleRequest,
+        current_user: dict = Depends(require_firebase_user),
 ):
-    owner_id = request.owner_id.strip()
+    owner_id = require_matching_uid(request.owner_id, current_user)
     make = request.make.strip().title()
     model = request.model.strip().title()
 
@@ -232,8 +235,11 @@ async def register_manual_vehicle(
 # =========================================================
 
 @router.get("/vehicles/{owner_id}")
-async def get_user_vehicles(owner_id: str):
-    owner_id = owner_id.strip()
+async def get_user_vehicles(
+    owner_id: str,
+    current_user: dict = Depends(require_firebase_user),
+):
+    owner_id = require_matching_uid(owner_id, current_user)
 
     if not owner_id:
         raise HTTPException(
@@ -279,6 +285,7 @@ async def get_user_vehicles(owner_id: str):
 async def update_vehicle(
         vehicle_id: str,
         request: VehicleUpdateRequest,
+        current_user: dict = Depends(require_firebase_user),
 ):
     if not ObjectId.is_valid(vehicle_id):
         raise HTTPException(
@@ -303,9 +310,9 @@ async def update_vehicle(
             detail="No valid fields provided for update.",
         )
 
-    query = {"_id": ObjectId(vehicle_id)}
-    if request.owner_id:
-        query["owner_id"] = request.owner_id.strip()
+    owner_id = (require_matching_uid(request.owner_id, current_user)
+                if request.owner_id is not None else firebase_uid(current_user))
+    query = {"_id": ObjectId(vehicle_id), "owner_id": owner_id}
 
     try:
         vehicles_collection = get_vehicles_collection()
@@ -321,9 +328,7 @@ async def update_vehicle(
                 detail="Vehicle not found or owner mismatch.",
             )
 
-        updated_vehicle = await vehicles_collection.find_one(
-            {"_id": ObjectId(vehicle_id)}
-        )
+        updated_vehicle = await vehicles_collection.find_one(query)
         if updated_vehicle:
             updated_vehicle["_id"] = str(updated_vehicle["_id"])
 
@@ -350,7 +355,9 @@ async def update_vehicle(
 async def add_vehicle_document(
         vehicle_id: str,
         payload: VehicleDocumentCreate,
+        current_user: dict = Depends(require_firebase_user),
 ):
+    owner_id = require_matching_uid(payload.owner_id, current_user)
     if not ObjectId.is_valid(vehicle_id):
         raise HTTPException(status_code=400, detail="Invalid vehicle ID.")
 
@@ -365,7 +372,7 @@ async def add_vehicle_document(
     }
 
     result = await vehicles_collection.update_one(
-        {"_id": ObjectId(vehicle_id), "owner_id": payload.owner_id.strip()},
+        {"_id": ObjectId(vehicle_id), "owner_id": owner_id},
         {"$push": {"documents": doc_entry}},
     )
 
@@ -380,7 +387,9 @@ async def delete_vehicle_document(
         vehicle_id: str,
         doc_id: str,
         owner_id: str,
+        current_user: dict = Depends(require_firebase_user),
 ):
+    owner_id = require_matching_uid(owner_id, current_user)
     if not ObjectId.is_valid(vehicle_id):
         raise HTTPException(status_code=400, detail="Invalid vehicle ID.")
 
@@ -404,7 +413,9 @@ async def delete_vehicle_document(
 async def delete_vehicle(
         vehicle_id: str,
         owner_id: str,
+        current_user: dict = Depends(require_firebase_user),
 ):
+    owner_id = require_matching_uid(owner_id, current_user)
     if not ObjectId.is_valid(vehicle_id):
         raise HTTPException(
             status_code=400,
