@@ -54,6 +54,10 @@ class MechanicProfile(BaseModel):
     zip_code: Optional[str] = Field(default=None, pattern=r"^\d{5}$")
     address: Optional[str] = None
     phone: Optional[str] = None
+    website_url: Optional[str] = None
+    instagram_url: Optional[str] = None
+    facebook_url: Optional[str] = None
+    x_url: Optional[str] = None
     services_offered: List[str] = Field(default_factory=list)
     # None means "leave saved estimates unchanged" so older clients that
     # don't send this field can't wipe them.

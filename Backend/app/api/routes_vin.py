@@ -1,4 +1,6 @@
+from datetime import datetime, timezone
 from typing import Optional
+from uuid import uuid4
 
 from bson import ObjectId
 from fastapi import APIRouter, HTTPException
@@ -35,9 +37,20 @@ class VehicleUpdateRequest(BaseModel):
     owner_id: Optional[str] = None
     current_mileage: Optional[int] = Field(None, ge=0)
     driving_habits: Optional[str] = None
+    climate_condition: Optional[str] = None
+    primary_usage: Optional[str] = None
+    recent_major_service: Optional[str] = None
     make: Optional[str] = None
     model: Optional[str] = None
     year: Optional[int] = None
+
+
+class VehicleDocumentCreate(BaseModel):
+    owner_id: str
+    name: str = Field(..., min_length=1, max_length=200)
+    category: str = Field(default="Other", max_length=60)
+    url: str = Field(..., min_length=1)
+    file_type: Optional[str] = None
 
 
 def get_vehicles_collection():
@@ -327,6 +340,60 @@ async def update_vehicle(
             status_code=500,
             detail=f"Failed to update vehicle: {str(exc)}",
         )
+
+
+# =========================================================
+# VEHICLE DOCUMENTS (UPLOAD & DELETE)
+# =========================================================
+
+@router.post("/vehicles/{vehicle_id}/documents")
+async def add_vehicle_document(
+        vehicle_id: str,
+        payload: VehicleDocumentCreate,
+):
+    if not ObjectId.is_valid(vehicle_id):
+        raise HTTPException(status_code=400, detail="Invalid vehicle ID.")
+
+    vehicles_collection = get_vehicles_collection()
+    doc_entry = {
+        "id": uuid4().hex[:12],
+        "name": payload.name.strip(),
+        "category": payload.category.strip() or "Other",
+        "url": payload.url.strip(),
+        "file_type": payload.file_type or "document",
+        "uploaded_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+    result = await vehicles_collection.update_one(
+        {"_id": ObjectId(vehicle_id), "owner_id": payload.owner_id.strip()},
+        {"$push": {"documents": doc_entry}},
+    )
+
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Vehicle not found or owner mismatch.")
+
+    return {"message": "Document added.", "document": doc_entry}
+
+
+@router.delete("/vehicles/{vehicle_id}/documents/{doc_id}")
+async def delete_vehicle_document(
+        vehicle_id: str,
+        doc_id: str,
+        owner_id: str,
+):
+    if not ObjectId.is_valid(vehicle_id):
+        raise HTTPException(status_code=400, detail="Invalid vehicle ID.")
+
+    vehicles_collection = get_vehicles_collection()
+    result = await vehicles_collection.update_one(
+        {"_id": ObjectId(vehicle_id), "owner_id": owner_id.strip()},
+        {"$pull": {"documents": {"id": doc_id}}},
+    )
+
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Vehicle not found or owner mismatch.")
+
+    return {"message": "Document removed.", "document_id": doc_id}
 
 
 # =========================================================

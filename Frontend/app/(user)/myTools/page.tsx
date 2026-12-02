@@ -186,7 +186,7 @@ export default function MyToolsPage() {
             return;
           }
 
-          // One background sync for legacy listings; never blocks My Tools rendering.
+          // One background sync for legacy listings; never blocks Tool Inventory rendering.
           void syncOwnerHandoffDefaults(user.uid, apiUrl).catch((err) =>
               console.warn("ToolDrop defaults sync:", err)
           );
@@ -232,7 +232,7 @@ export default function MyToolsPage() {
             setTools(toolsData.results || []);
             setRentalRequests(requestsData.results || []);
           } catch (error) {
-            console.error("Failed to load My Tools data:", error);
+            console.error("Failed to load Tool Inventory data:", error);
 
             setErrorMsg(
                 error instanceof Error
@@ -1168,7 +1168,7 @@ export default function MyToolsPage() {
             </p>
 
             <h1 className="mt-1 text-3xl font-bold text-[#001F3F]">
-              My Tools
+              Tool Inventory
             </h1>
 
             <p className="mt-2 max-w-2xl text-gray-500">
