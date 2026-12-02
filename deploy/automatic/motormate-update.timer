@@ -1,0 +1,10 @@
+[Unit]
+Description=Check MotorMate releases every five minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=5min
+Unit=motormate-update.service
+
+[Install]
+WantedBy=timers.target

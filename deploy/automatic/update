@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+cd /var/lib/motormate-update
+exec 9>lock
+flock -n 9 || exit 0
+repo=olaaroso/MotorMate
+base=/root/motormate-releases/476a59dad4de628eaa33ff1d84faa38de9885679
+project=$(cat project)
+dc() {
+  docker compose -p "$project" --project-directory "$base" --env-file "$base/deploy/compose.env" \
+    -f "$base/docker-compose.production.yml" -f "$1" "${@:2}"
+}
+ready() {
+  local origin
+  for origin in http://127.0.0.1:8000 https://api.motormate.site; do
+    curl -fsS --max-time 10 "$origin/ready" | jq -e '.ready and .database=="connected" and .prediction_model.loaded' >/dev/null || return 1
+  done
+  curl -fsSL --max-time 15 https://motormate.site/landingPage >/dev/null || return 1
+  curl -fsS --max-time 10 https://api.motormate.site/api/mechanics/services | jq -e '.services|type=="array"' >/dev/null
+}
+start_pair() {
+  dc "$1" up -d --no-build --pull never --wait --wait-timeout 180 backend frontend
+}
+restore() {
+  local pending
+  pending=$(cat switching)
+  start_pair "$PWD/$(cat accepted).yml"
+  ready
+  printf '%s\n' "$pending" > failed
+  rm switching
+  echo "Restored previous release. Review failed SHA $pending."
+}
+if [[ -f switching ]]; then
+  if [[ $(cat switching) == "$(cat accepted)" ]]; then rm switching; else restore; exit 1; fi
+fi
+sha=$(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha)
+[[ $sha =~ ^[0-9a-f]{40}$ ]]
+[[ $sha != "$(cat accepted)" && $sha != "$(cat failed 2>/dev/null || true)" ]] || exit 0
+run=$(gh api "repos/$repo/actions/workflows/release.yml/runs?event=push&branch=main&head_sha=$sha&per_page=1" \
+  --jq '.workflow_runs[0] | select(.conclusion=="success") | .id')
+[[ $run =~ ^[0-9]+$ ]] || exit 0
+# A change to the host Compose contract requires an operator to migrate the pinned config.
+for path in docker-compose.production.yml deploy/verify_config.py deploy/compose.env.example deploy/backend.env.example; do
+  remote=$(gh api "repos/$repo/contents/$path?ref=$sha" --jq .sha)
+  [[ $remote == "$(git -C "$base" rev-parse "HEAD:$path")" ]] || { echo "Manual config review required: $path"; exit 1; }
+done
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+gh run download "$run" -R "$repo" -n motormate-release -D "$tmp"
+[[ $(cat "$tmp/sha") == "$sha" ]]
+printf 'services:\n' > "$tmp/images"
+for svc in backend frontend; do
+  image=$(cat "$tmp/$svc")
+  [[ $image =~ ^ghcr\.io/olaaroso/motormate-${svc}@sha256:[0-9a-f]{64}$ ]]
+  docker pull "$image"
+  printf '  %s:\n    image: "%s"\n' "$svc" "$image" >> "$tmp/images"
+done
+mv "$tmp/images" "$sha.yml"
+dc "$PWD/$sha.yml" config --format json | python3 "$base/deploy/verify_config.py"
+[[ $(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha) == "$sha" ]] || exit 0
+printf '%s\n' "$sha" > switching.tmp
+mv switching.tmp switching
+if start_pair "$PWD/$sha.yml"; then
+  for try in 1 2 3; do
+    if ready; then
+      cp switching accepted.tmp
+      mv accepted.tmp accepted
+      rm switching
+      echo "Accepted $sha"
+      exit 0
+    fi
+    sleep 5
+  done
+fi
+restore
+exit 1
