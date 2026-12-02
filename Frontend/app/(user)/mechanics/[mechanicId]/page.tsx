@@ -25,6 +25,8 @@ import {
 } from "lucide-react";
 
 import { auth, db } from "@/lib/firebase";
+import MechanicReviews from "@/components/MechanicReviews";
+import { ToolRating } from "@/components/ToolReviews";
 import {
   DEFAULT_SERVICE_MINUTES,
   describeEstimate,
@@ -40,6 +42,8 @@ const OTHER_SERVICE = "Other / Not sure";
 
 type MechanicProfile = {
   owner_id: string;
+  rating?: number;
+  reviews?: number;
   shop_name?: string;
   street_address?: string;
   city?: string;
@@ -525,6 +529,7 @@ export default function MechanicDetailPage() {
                   <h1 className="mt-1 text-3xl font-bold text-[#001F3F]">
                     {profile.shop_name || "Unnamed Shop"}
                   </h1>
+                  <div className="mt-2"><ToolRating rating={profile.rating ?? 0} count={profile.reviews ?? 0} /></div>
                   <div className="mt-3 space-y-1.5 text-sm text-slate-500">
                     {address && (
                         <p className="flex items-start gap-2">
@@ -896,6 +901,9 @@ export default function MechanicDetailPage() {
               )}
             </section>
           </aside>
+        </div>
+        <div className="mt-8">
+          <MechanicReviews key={profile.owner_id} ownerId={profile.owner_id} />
         </div>
       </div>
   );

@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 
 import CancelServiceRequestDialog from "@/components/CancelServiceRequestDialog";
+import MechanicReviewForm, { type MechanicReview } from "@/components/MechanicReviewForm";
 import ServiceRequestMessages from "@/components/ServiceRequestMessages";
 import StatCard from "@/components/StatCard";
 import { auth } from "@/lib/firebase";
@@ -73,6 +74,7 @@ type ServiceRequest = {
   completed_mileage?: number;
   completed_cost?: number;
   completion_notes?: string;
+  mechanic_review?: MechanicReview | null;
   cancelled_by?: "customer" | "mechanic";
   cancelled_at?: string;
   cancel_reason?: string;
@@ -553,6 +555,12 @@ function AppointmentsContent() {
                   removing={removingRequestId === request.id}
                   removeDisabled={Boolean(removingRequestId)}
                   onRemove={() => void removeCompletedRequest(request)}
+                  onReviewSubmitted={(review) => {
+                    setRequests((previous) => previous.map((item) =>
+                      item.id === request.id ? { ...item, mechanic_review: review } : item
+                    ));
+                    setNotice("Your review was submitted. Thank you!");
+                  }}
                   onCancel={() => {
                     setError("");
                     setNotice("");
@@ -609,6 +617,7 @@ function AppointmentCard({
   removing,
   removeDisabled,
   onRemove,
+  onReviewSubmitted,
   onCancel,
   messagesOpen,
   unreadMessageCount,
@@ -620,6 +629,7 @@ function AppointmentCard({
   removing: boolean;
   removeDisabled: boolean;
   onRemove: () => void;
+  onReviewSubmitted: (review: MechanicReview) => void;
   onCancel: () => void;
   messagesOpen: boolean;
   unreadMessageCount: number;
@@ -761,7 +771,7 @@ function AppointmentCard({
           />
         </div>
 
-        <div className="flex shrink-0 flex-row gap-2 xl:flex-col">
+        <div className="flex shrink-0 flex-row flex-wrap gap-2 xl:flex-col">
           {request.mechanic_id && (
             <Link
               href={`/mechanics/${encodeURIComponent(request.mechanic_id)}`}
@@ -781,6 +791,16 @@ function AppointmentCard({
               <Ban size={15} />
               {request.status === "accepted" ? "Cancel Appointment" : "Cancel Request"}
             </button>
+          )}
+
+          {request.status === "completed" && request.mechanic_id && request.mechanic_id !== customerId && (
+            <MechanicReviewForm
+              requestId={request.id}
+              shopName={request.shop_name || "MotorMate Mechanic"}
+              serviceName={request.service_requested}
+              review={request.mechanic_review}
+              onSubmitted={onReviewSubmitted}
+            />
           )}
 
           {request.status === "completed" && (

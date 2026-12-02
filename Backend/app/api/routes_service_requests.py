@@ -7,13 +7,14 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 from app.core.database import db_instance
-from app.core.firebase_auth import require_firebase_user, require_matching_uid
+from app.core.firebase_auth import firebase_uid, require_firebase_user, require_matching_uid
 from app.models.appointment import (
     ServiceRequestCancel,
     ServiceRequestCreate,
     ServiceRequestStatus,
     ServiceRequestStatusUpdate,
 )
+from app.services.mechanic_reviews import MechanicReviewCreate, submit_mechanic_review
 from app.services.notifications import create_notification
 from app.services.scheduling import (
     appointment_range,
@@ -78,6 +79,8 @@ def serialize_for_mechanic(document: dict) -> dict:
     serialized = serialize_mongo_document(document)
     for field in MECHANIC_HIDDEN_FIELDS:
         serialized.pop(field, None)
+    # Public reviews are anonymous; do not link one to the private appointment.
+    serialized.pop("mechanic_review", None)
     serialized["share_service_history"] = document.get("share_service_history") is True
     return serialized
 
@@ -677,6 +680,17 @@ async def get_customer_service_requests(
             status_code=500,
             detail="Failed to retrieve customer service requests.",
         )
+
+
+@router.post("/{request_id}/review", status_code=201)
+async def create_mechanic_review(
+    request_id: str,
+    payload: MechanicReviewCreate,
+    current_user: dict = Depends(require_firebase_user),
+):
+    get_collection("service_requests")  # Preserve the usual database readiness check.
+    review = await submit_mechanic_review(db_instance.db, request_id, firebase_uid(current_user), payload)
+    return {"review": review}
 
 
 @router.get("/{request_id}/shared-history")
