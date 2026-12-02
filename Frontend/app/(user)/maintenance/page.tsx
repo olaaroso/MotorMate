@@ -87,6 +87,7 @@ function MaintenanceHubContent() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
 
+    const [recentlyServiced, setRecentlyServiced] = useState<{part: string; service_date: string; mileage: number}[]>([]);
     const [predictions, setPredictions] = useState<PredictionItem[]>([]);
     const [garageVehicles, setGarageVehicles] = useState<ApiVehicle[]>([]);
     const [vehicleDetails, setVehicleDetails] = useState<VehicleDetails | null>(null);
@@ -179,6 +180,7 @@ function MaintenanceHubContent() {
 
                 const upcoming: PredictionItem[] = data.prediction?.upcoming_repairs || [];
                 setPredictions(upcoming);
+                setRecentlyServiced(data.prediction?.recently_serviced || []);
 
                 fetch(`https://api.nhtsa.gov/recalls/recallsByVehicle?make=${make}&model=${model}&modelYear=${year}`)
                     .then(res => res.json())
@@ -282,6 +284,7 @@ function MaintenanceHubContent() {
                         usage: data.model_profile?.primary_usage || primaryUsage
                     }));
                     setPredictions(data.prediction?.upcoming_repairs || []);
+                    setRecentlyServiced(data.prediction?.recently_serviced || []);
                 }
 
                 setShowQuestionnaire(false);
@@ -687,12 +690,19 @@ function MaintenanceHubContent() {
                     )}
 
                     <div className={`space-y-5 transition-all duration-500 ${isBlurred ? "pointer-events-none select-none blur-[6px] grayscale-[0.5]" : ""}`}>
+                        {recentlyServiced.length > 0 && (
+                            <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
+                                <h2 className="font-bold text-emerald-900">Recently serviced</h2>
+                                <p className="mt-1 text-sm text-emerald-800">These model recommendations are temporarily deferred based on your recorded service history (up to 90 days and 3,000 miles). This is not a guarantee of part condition.</p>
+                                {recentlyServiced.map(item => <div key={item.part} className="mt-3 text-sm text-emerald-900"><strong>{item.part}</strong> — {item.service_date} · {item.mileage.toLocaleString()} miles</div>)}
+                            </div>
+                        )}
                         {predictions.length === 0 || predictions[0]?.part === "None expected soon" ? (
                             <div className="flex flex-col items-center justify-center rounded-2xl border border-emerald-200 bg-emerald-50 p-12 text-center shadow-sm">
                                 <CheckCircle size={48} className="text-emerald-500 mb-4" />
-                                <h2 className="text-2xl font-bold text-emerald-900">Optimal Condition</h2>
+                                <h2 className="text-2xl font-bold text-emerald-900">No immediate recommendations</h2>
                                 <p className="mt-2 text-emerald-700 max-w-lg">
-                                    Based on our predictive model and your driving profile, your vehicle currently has no immediate maintenance needs.
+                                    No outstanding recommendations from the current prediction and recorded service history. Continue routine inspections and manufacturer-recommended maintenance.
                                 </p>
                             </div>
                         ) : (

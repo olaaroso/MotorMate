@@ -70,6 +70,8 @@ async def test_vehicle_prediction_is_saved_for_frontend(mocker):
         ),
     )
 
+    mocker.patch("app.api.routes_predict.history_adjusted_prediction", new=AsyncMock(side_effect=lambda database, vehicle, snapshot: snapshot))
+
     result = await create_vehicle_prediction(
         vehicle=vehicle,
         mileage=80000,

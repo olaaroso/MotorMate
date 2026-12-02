@@ -62,6 +62,7 @@ type ServiceHistoryProps = {
 
   onSummaryChange: (summary: ServiceHistorySummary) => void;
   onMileageUpdated?: (newMileage: number) => void;
+  onRecordsChanged?: () => void;
 };
 
 type ServiceForm = {
@@ -137,6 +138,7 @@ export default function ServiceHistory({
   currentMileage,
   onSummaryChange,
   onMileageUpdated,
+  onRecordsChanged,
 }: ServiceHistoryProps) {
   const resolvedOwnerId = ownerId || auth.currentUser?.uid || "";
 
@@ -375,6 +377,7 @@ export default function ServiceHistory({
       }
 
       await loadRecords();
+      onRecordsChanged?.();
 
       setModalOpen(false);
       setEditingRecord(null);
@@ -473,6 +476,7 @@ export default function ServiceHistory({
       }
 
       await loadRecords();
+      onRecordsChanged?.();
     } catch (deleteError) {
       console.error("Service history delete error:", deleteError);
 
