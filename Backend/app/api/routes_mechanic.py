@@ -8,6 +8,7 @@ from app.core.database import db_instance
 from app.core.firebase_auth import require_firebase_user, require_matching_uid
 from app.models.user import MechanicProfile
 from app.services.location_service import LocationProviderError, location_service
+from app.services.mechanic_reviews import attach_mechanic_review_stats, public_mechanic_reviews
 from app.services.scheduling import (
     appointment_range,
     remove_past_windows,
@@ -61,6 +62,7 @@ def serialize_mongo_document(document: dict) -> dict:
     serialized = dict(document)
     serialized["id"] = str(serialized.pop("_id"))
     serialized.pop("rating", None)
+    serialized.pop("reviews", None)
     serialized["address"] = format_mechanic_address(serialized)
     return serialized
 
@@ -251,6 +253,7 @@ async def browse_mechanics(
     try:
         cursor = mechanics_collection.find(filter_query).sort("shop_name", 1).limit(50)
         mechanics = [serialize_mongo_document(doc) async for doc in cursor]
+        await attach_mechanic_review_stats(db_instance.db, mechanics)
         return {"count": len(mechanics), "results": mechanics}
     except HTTPException:
         raise
@@ -316,6 +319,7 @@ async def search_mechanics(
                 }
             )
 
+        await attach_mechanic_review_stats(db_instance.db, formatted_results)
         return {"results": formatted_results}
     except HTTPException:
         raise
@@ -392,6 +396,16 @@ async def get_appointment_windows(
         raise HTTPException(status_code=500, detail="Failed to retrieve appointment windows.")
 
 
+@router.get("/{owner_id}/reviews")
+async def get_mechanic_reviews(
+    owner_id: str,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(10, ge=1, le=50),
+):
+    get_mechanics_collection()
+    return await public_mechanic_reviews(db_instance.db, owner_id, offset, limit)
+
+
 # Keep this dynamic route after static routes such as /services and /search.
 @router.get("/{owner_id}")
 async def get_mechanic_profile(owner_id: str):
@@ -404,7 +418,9 @@ async def get_mechanic_profile(owner_id: str):
         profile = await get_mechanics_collection().find_one({"owner_id": owner_id})
         if not profile:
             raise HTTPException(status_code=404, detail="Mechanic profile not found.")
-        return {"profile": serialize_mongo_document(profile)}
+        serialized = serialize_mongo_document(profile)
+        await attach_mechanic_review_stats(db_instance.db, [serialized])
+        return {"profile": serialized}
     except HTTPException:
         raise
     except Exception:

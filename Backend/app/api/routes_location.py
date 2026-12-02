@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException, Query
 
 from app.core.database import db_instance
 from app.services.location_service import LocationProviderError, location_service
+from app.services.mechanic_reviews import attach_mechanic_review_stats
 
 router = APIRouter(prefix="/api/location", tags=["Location"])
 
@@ -111,6 +112,8 @@ async def nearest_mechanics(
         }
         for mechanic in mechanics
     ]
+
+    await attach_mechanic_review_stats(db_instance.db, results)
 
     return {
         "origin": {

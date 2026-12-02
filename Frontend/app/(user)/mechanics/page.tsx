@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 
 import { auth } from "@/lib/firebase";
+import { ToolRating } from "@/components/ToolReviews";
 import {
   describeEstimate,
   findServiceEstimate,
@@ -28,6 +29,8 @@ const VISIBLE_SERVICE_COUNT = 4;
 type Mechanic = {
   id: string;
   owner_id: string;
+  rating?: number;
+  reviews?: number;
   shop_name?: string;
   street_address?: string;
   city?: string;
@@ -402,6 +405,7 @@ export default function FindMechanicsPage() {
                         <h3 className="text-lg font-bold text-[#001F3F]">
                           {mechanic.shop_name || "Unnamed Shop"}
                         </h3>
+                        <div className="mt-1"><ToolRating rating={mechanic.rating ?? 0} count={mechanic.reviews ?? 0} /></div>
                         <p className="mt-1 flex items-start gap-1.5 text-sm text-slate-500">
                           <MapPin size={15} className="mt-0.5 shrink-0" />
                           {formatAddress(mechanic)}
