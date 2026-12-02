@@ -63,7 +63,15 @@ jobs:
           "${dc[@]}" build
           docker run --rm --entrypoint python motormate-backend -c 'from app.main import app; from app.services.ml_service import model_ready; assert model_ready()'
           docker run -d --name web --publish 127.0.0.1:3300:3000 motormate-frontend
-          curl -fsSL --retry 10 --retry-connrefused http://127.0.0.1:3300/landingPage >/dev/null
+          for attempt in {1..20}; do
+            status=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 4 http://127.0.0.1:3300/landingPage) && [[ "$status" == 200 ]] && break
+            if [[ $(docker inspect -f '{{.State.Running}}' web) != true || $attempt == 20 ]]; then
+              docker inspect -f 'Frontend status={{.State.Status}} exit={{.State.ExitCode}}' web
+              docker logs --tail 80 web
+              exit 1
+            fi
+            sleep 2
+          done
       - name: Publish main images by digest
         if: github.event_name == 'push'
         env:
