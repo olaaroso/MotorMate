@@ -1,4 +1,5 @@
 "use client";
+import PhotoRequirementsEditor, { type PhotoRequirement } from "@/components/PhotoRequirementsEditor";
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -18,6 +19,7 @@ type UserProfile = {
 };
 
 export default function ToolListingPage() {
+  const [photoRequirements,setPhotoRequirements] = useState<PhotoRequirement[]>([]);
   const [toolName, setToolName] = useState("");
   const [category, setCategory] = useState("");
   const [description, setDescription] = useState("");
@@ -107,7 +109,7 @@ export default function ToolListingPage() {
           owner_id: user.uid, seller_name: sellerName, item_name: toolName.trim(), category, condition,
           price, deposit: depositAmount, location: location.trim(), zip_code: profile?.zipCode || "",
           availability: available ? "available" : "unavailable", description: description.trim(),
-          specifications: specifications.trim() || null, photo_urls: photoUrls, distance: 0, rating: 0, reviews: 0,
+          specifications: specifications.trim() || null, photo_urls: photoUrls, photo_requirements: photoRequirements, distance: 0, rating: 0, reviews: 0,
         }),
       });
       const data = await response.json().catch(() => ({}));
@@ -173,6 +175,7 @@ export default function ToolListingPage() {
               <div key={index} className="relative h-36 overflow-hidden rounded-xl border bg-gray-100"><img src={photoUrls[index]} alt={`Tool photo ${index + 1}`} className="h-full w-full object-cover"/><button type="button" aria-label="Remove photo" onClick={() => setPhotoUrls(old => old.filter((_, i) => i !== index))} className="absolute right-1 top-1 rounded-full bg-black/70 p-1 text-white"><X size={16}/></button></div> :
               <label key={index} className="flex h-36 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed bg-gray-50 text-gray-500">{uploadingPhoto ? <Loader2 className="animate-spin"/> : <Plus size={24}/>}<span className="mt-1 text-xs">Add photo</span><input type="file" accept="image/*" disabled={uploadingPhoto || submitted} onChange={uploadPhoto} className="hidden"/></label>)}</div>
           </section>
+          <PhotoRequirementsEditor value={photoRequirements} onChange={setPhotoRequirements}/>
           <section className="rounded-2xl border border-blue-100 bg-white p-6 shadow-sm">
             <h2 className="flex items-center gap-2 text-xl font-bold text-[#001F3F]"><MapPin size={20}/> Pickup & Drop-off Details</h2>
             <p className="mt-2 text-sm text-gray-500">Autofilled from Account Settings. Only you and approved borrowers can access the full address and instructions.</p>

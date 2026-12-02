@@ -3,6 +3,7 @@ import secrets
 from datetime import date, datetime, timezone, timedelta
 
 from typing import List, Literal, Optional
+from app.services.rental_lifecycle import rental_today, reconcile_rentals, late_fee_fields
 
 
 
@@ -39,7 +40,13 @@ router = APIRouter(
 
 
 
+class PhotoRequirement(BaseModel):
+    title: str = Field(min_length=1, max_length=100)
+    instructions: str = Field(default="", max_length=500)
+
+
 class DIYListingCreate(BaseModel):
+    photo_requirements: List[PhotoRequirement] = Field(default_factory=list, max_length=8)
 
     owner_id: str
 
@@ -85,7 +92,7 @@ class DIYListingCreate(BaseModel):
 
 
 
-    rating: float = 4.9
+    rating: float = 0
 
     reviews: int = 0
 
@@ -96,6 +103,7 @@ class DIYListingCreate(BaseModel):
 
 
 class DIYListingUpdate(BaseModel):
+    photo_requirements: Optional[List[PhotoRequirement]] = Field(default=None, max_length=8)
 
     item_name: Optional[str] = None
 
@@ -377,6 +385,43 @@ def serialize_mongo_document(document: dict):
 
 
 
+class ToolReviewCreate(BaseModel):
+    rating: int = Field(ge=1, le=5, strict=True)
+    comment: str = Field(default="", max_length=2000)
+
+
+async def tool_review_stats(listing_ids):
+    if not listing_ids:
+        return {}
+    pipeline = [
+        {"$match": {"listing_id": {"$in": listing_ids}, "status": {"$in": ["return_pending", "completed"]}, "tool_review.rating": {"$in": [1, 2, 3, 4, 5]}}},
+        {"$group": {"_id": "$listing_id", "rating": {"$avg": "$tool_review.rating"}, "reviews": {"$sum": 1}}},
+    ]
+    return {row["_id"]: {"rating": round(row["rating"], 2), "reviews": row["reviews"]}
+            async for row in get_rental_requests_collection().aggregate(pipeline)}
+
+
+@router.get("/listings/{listing_id}/reviews")
+async def get_tool_reviews(listing_id: str, offset: int = 0, limit: int = 10):
+    if not ObjectId.is_valid(listing_id) or offset < 0 or not 1 <= limit <= 50:
+        raise HTTPException(400, "Invalid review request.")
+    if not await get_tools_collection().find_one({"_id": ObjectId(listing_id)}):
+        raise HTTPException(404, "Tool not found.")
+    query = {"listing_id": listing_id, "status": {"$in": ["return_pending", "completed"]}, "tool_review.rating": {"$in": [1, 2, 3, 4, 5]}}
+    rentals = get_rental_requests_collection()
+    distribution = {str(i): 0 for i in range(1, 6)}
+    async for row in rentals.aggregate([{"$match": query}, {"$group": {"_id": "$tool_review.rating", "count": {"$sum": 1}}}]):
+        distribution[str(row["_id"])] = row["count"]
+    count = sum(distribution.values())
+    average = round(sum(int(k)*v for k,v in distribution.items()) / count, 2) if count else 0
+    results = []
+    async for rental in rentals.find(query, {"tool_review": 1, "renter_name": 1}).sort([("tool_review.created_at", -1), ("_id", -1)]).skip(offset).limit(limit):
+        parts = (rental.get("renter_name") or "Borrower").split()
+        name = parts[0] + (" " + parts[-1][0] + "." if len(parts) > 1 else "") if parts else "Borrower"
+        results.append({"id": str(rental["_id"]), "reviewer": name, **rental["tool_review"]})
+    return {"rating": average, "count": count, "distribution": distribution, "results": results}
+
+
 async def normalize_legacy_listing_availability(
     tools_collection,
 ):
@@ -524,6 +569,12 @@ async def list_listings(
             )
 
 
+
+        stats = await tool_review_stats([tool["id"] for tool in results])
+        for tool in results:
+            tool.update(stats.get(tool["id"], {"rating": 0, "reviews": 0}))
+        if sort_key == "rating":
+            results.sort(key=lambda tool: tool["rating"], reverse=sort_direction == -1)
 
         return {
 
@@ -676,6 +727,7 @@ async def get_listing(
     listing_id: str,
 
 ):
+    await reconcile_rentals()
 
     if not ObjectId.is_valid(listing_id):
 
@@ -736,7 +788,7 @@ async def get_listing(
         )
 
         reserved_ranges = []
-        today = date.today().isoformat()
+        today = rental_today().isoformat()
         reservations_cursor = rental_requests_collection.find({
             "listing_id": listing_id,
             "status": {"$in": ["approved", "pickup_pending", "active", "return_pending"]},
@@ -752,6 +804,9 @@ async def get_listing(
                 "end_date": reservation.get("end_date", ""),
             })
 
+        if await rental_requests_collection.find_one({"listing_id": listing_id, "status": {"$in": ["active", "pickup_pending"]}, "end_date": {"$lt": today}}):
+            reserved_ranges.append({"request_id": "overdue-hold", "start_date": today, "end_date": today})
+        tool.update((await tool_review_stats([listing_id])).get(listing_id, {"rating": 0, "reviews": 0}))
         return {
 
             "listing":
@@ -827,6 +882,7 @@ async def create_listing(
     try:
 
         doc = payload.model_dump()
+        doc.update({"rating": 0, "reviews": 0})
 
 
 
@@ -1229,6 +1285,7 @@ async def create_rental_request(
     payload: RentalRequestCreate,
 
 ):
+    await reconcile_rentals()
 
     """
 
@@ -1314,7 +1371,7 @@ async def create_rental_request(
 
 
 
-    if payload.start_date < date.today():
+    if payload.start_date < rental_today():
 
         raise HTTPException(
 
@@ -1459,6 +1516,9 @@ async def create_rental_request(
         requested_start = payload.start_date.isoformat()
         requested_end = payload.end_date.isoformat()
 
+        if requested_start <= rental_today().isoformat() and await rental_requests_collection.find_one({"listing_id": payload.listing_id, "status": {"$in": ["active", "pickup_pending"]}, "end_date": {"$lt": rental_today().isoformat()}}):
+            raise HTTPException(409, "This tool is currently overdue and unavailable today.")
+
         # Keep confirmed reservation dates exclusive while allowing
         # future non-overlapping requests even before a tool is returned.
 
@@ -1589,6 +1649,7 @@ async def create_rental_request(
 
 
         request_document = {
+            "photo_requirements": listing.get("photo_requirements", []),
 
             "listing_id":
 
@@ -1819,6 +1880,7 @@ async def get_renter_rental_requests(
     renter_id: str,
 
 ):
+    await reconcile_rentals()
 
     renter_id = renter_id.strip()
 
@@ -1943,6 +2005,7 @@ async def get_owner_rental_requests(
     owner_id: str,
 
 ):
+    await reconcile_rentals()
 
     owner_id = owner_id.strip()
 
@@ -2052,6 +2115,7 @@ async def approve_rental_request(
     request_id: str,
     owner_id: str,
 ):
+    await reconcile_rentals()
     if not ObjectId.is_valid(request_id):
         raise HTTPException(
             status_code=400,
@@ -2153,6 +2217,9 @@ async def approve_rental_request(
                 "",
             )
         )
+
+        if approved_start_date <= rental_today().isoformat() and await rental_requests_collection.find_one({"listing_id": listing_id, "status": {"$in": ["active", "pickup_pending"]}, "end_date": {"$lt": rental_today().isoformat()}}):
+            raise HTTPException(409, "This tool is currently overdue and unavailable today.")
 
         # Keep confirmed reservation dates exclusive while allowing
         # future non-overlapping requests even before a tool is returned.
@@ -2319,7 +2386,7 @@ async def borrower_cancel_rental(request_id: str, renter_id: str):
         raise HTTPException(status_code=404, detail="Rental not found for this borrower.")
 
     status = rental.get("status")
-    today = date.today().isoformat()
+    today = rental_today().isoformat()
     if status not in ("pending", "approved"):
         raise HTTPException(status_code=409, detail="This rental can no longer be cancelled.")
 
@@ -2515,19 +2582,37 @@ async def cancel_rental(request_id: str, owner_id: str):
 # =========================================================
 
 class ConditionEvidence(BaseModel):
+    photo_urls: Optional[List[str]] = Field(default=None, max_length=8)
     photo_url: Optional[str] = None
     condition_notes: Optional[str] = None
 
 
+class ReturnEvidence(ConditionEvidence):
+    tool_review: Optional[ToolReviewCreate] = None
+
+
 def _safe_evidence(payload: ConditionEvidence) -> dict:
     import re
-    photo = (payload.photo_url or "").strip()
+    urls = payload.photo_urls or ([payload.photo_url] if payload.photo_url else [])
     notes = (payload.condition_notes or "").strip()
-    if photo and not re.fullmatch(r"https://[a-zA-Z0-9.-]+/[^\s]+", photo):
-        raise HTTPException(400, "Photo URL must be an HTTPS URL.")
-    if len(photo) > 2000 or len(notes) > 1000:
-        raise HTTPException(400, "Photo URL or notes are too long.")
-    return {"photo_url": photo, "notes": notes}
+    if any(len(url) > 2000 or not re.fullmatch(r"https://[a-zA-Z0-9.-]+/[^\s]+", url) for url in urls) or len(notes) > 1000:
+        raise HTTPException(400, "Invalid photo URL or notes.")
+    return {"photo_url": urls[0] if urls else "", "photo_urls": urls, "notes": notes}
+
+
+async def borrower_evidence(rentals, request_id, renter_id, field, payload):
+    rental = await rentals.find_one({"_id": ObjectId(request_id), "renter_id": renter_id.strip()})
+    if not rental:
+        raise HTTPException(404, "Rental not found.")
+    evidence = _safe_evidence(payload)
+    previous = rental.get(field) or {}
+    if not evidence["photo_urls"] and previous.get("photo_url"):
+        evidence = {**previous, "notes": evidence["notes"] or previous.get("notes", "")}
+    requirements = rental.get("photo_requirements") or []
+    urls = evidence.get("photo_urls") or ([evidence["photo_url"]] if evidence.get("photo_url") else [])
+    if requirements and (len(urls) != len(requirements) or len(set(urls)) != len(urls)):
+        raise HTTPException(400, "Submit a distinct photo for every required angle.")
+    return evidence
 
 
 async def _notify_handoff(user_id: str, title: str, message: str) -> None:
@@ -2548,21 +2633,25 @@ async def _notify_handoff(user_id: str, title: str, message: str) -> None:
 
 @router.patch("/rental-requests/{request_id}/pickup/owner")
 async def owner_confirm_pickup(request_id: str, owner_id: str, payload: ConditionEvidence):
+    await reconcile_rentals()
     if not ObjectId.is_valid(request_id) or not owner_id.strip():
         raise HTTPException(400, "Valid rental ID and owner_id required.")
-    evidence = _safe_evidence(payload)
+    if payload.photo_url or payload.photo_urls:
+        raise HTTPException(400, "Only borrowers may submit condition photos.")
     rentals = get_rental_requests_collection()
+    current = await rentals.find_one({"_id": ObjectId(request_id), "owner_id": owner_id.strip()})
+    if current and await rentals.find_one({"listing_id": current["listing_id"], "_id": {"$ne": current["_id"]}, "status": {"$in": ["active", "pickup_pending"]}}):
+        raise HTTPException(409, "The previous borrower has not returned this tool.")
     now = datetime.now(timezone.utc).isoformat()
     result = await rentals.find_one_and_update(
         {
             "_id": ObjectId(request_id), "owner_id": owner_id.strip(),
             "status": "approved", "handoff_issue_open": {"$ne": True},
-            "start_date": {"$lte": date.today().isoformat()},
-            "end_date": {"$gte": date.today().isoformat()},
+            "start_date": rental_today().isoformat(),
+            "end_date": {"$gte": rental_today().isoformat()},
         },
         {"$set": {
             "status": "pickup_pending", "pickup_owner_confirmed_at": now,
-            "pickup_owner_evidence": evidence,
         }},
         return_document=True,
     )
@@ -2577,8 +2666,8 @@ async def owner_confirm_pickup(request_id: str, owner_id: str, payload: Conditio
 async def borrower_confirm_pickup(request_id: str, renter_id: str, payload: ConditionEvidence):
     if not ObjectId.is_valid(request_id) or not renter_id.strip():
         raise HTTPException(400, "Valid rental ID and renter_id required.")
-    evidence = _safe_evidence(payload)
     rentals = get_rental_requests_collection()
+    evidence = await borrower_evidence(rentals, request_id, renter_id, "pickup_borrower_evidence", payload)
     now = datetime.now(timezone.utc).isoformat()
     result = await rentals.find_one_and_update(
         {"_id": ObjectId(request_id), "renter_id": renter_id.strip(), "status": "pickup_pending", "handoff_issue_open": {"$ne": True}},
@@ -2594,18 +2683,25 @@ async def borrower_confirm_pickup(request_id: str, renter_id: str, payload: Cond
 
 
 @router.patch("/rental-requests/{request_id}/return/borrower")
-async def borrower_request_return(request_id: str, renter_id: str, payload: ConditionEvidence):
+async def borrower_request_return(request_id: str, renter_id: str, payload: ReturnEvidence):
+    await reconcile_rentals()
     if not ObjectId.is_valid(request_id) or not renter_id.strip():
         raise HTTPException(400, "Valid rental ID and renter_id required.")
-    evidence = _safe_evidence(payload)
     rentals = get_rental_requests_collection()
+    evidence = await borrower_evidence(rentals, request_id, renter_id, "return_borrower_evidence", payload)
+    current = await rentals.find_one({"_id": ObjectId(request_id), "renter_id": renter_id.strip()})
+    fees = late_fee_fields(current or {}, rental_today())
     now = datetime.now(timezone.utc).isoformat()
-    result = await rentals.find_one_and_update(
-        {"_id": ObjectId(request_id), "renter_id": renter_id.strip(), "status": "active"},
-        {"$set": {"status": "return_pending", "return_borrower_submitted_at": now,
-                  "return_borrower_evidence": evidence}},
-        return_document=True,
-    )
+    updates = {"status": "return_pending", "return_borrower_submitted_at": now,
+               "return_borrower_evidence": evidence, **fees}
+    query = {"_id": ObjectId(request_id), "renter_id": renter_id.strip(), "status": "active"}
+    if payload.tool_review is not None:
+        if not current or current.get("owner_id") == renter_id.strip():
+            raise HTTPException(403, "You cannot review your own tool.")
+        query["tool_review"] = {"$exists": False}
+        updates["tool_review"] = {"rating": payload.tool_review.rating,
+                                  "comment": payload.tool_review.comment.strip(), "created_at": now}
+    result = await rentals.find_one_and_update(query, {"$set": updates}, return_document=True)
     if not result:
         raise HTTPException(409, "Only picked-up tools can be submitted for return.")
     await _notify_handoff(result.get("owner_id", ""), "Tool Return Awaiting Confirmation",
@@ -2617,13 +2713,13 @@ async def borrower_request_return(request_id: str, renter_id: str, payload: Cond
 async def owner_confirm_return(request_id: str, owner_id: str, payload: ConditionEvidence):
     if not ObjectId.is_valid(request_id) or not owner_id.strip():
         raise HTTPException(400, "Valid rental ID and owner_id required.")
-    evidence = _safe_evidence(payload)
+    if payload.photo_url or payload.photo_urls:
+        raise HTTPException(400, "Only borrowers may submit condition photos.")
     rentals = get_rental_requests_collection()
     now = datetime.now(timezone.utc).isoformat()
     result = await rentals.find_one_and_update(
         {"_id": ObjectId(request_id), "owner_id": owner_id.strip(), "status": "return_pending"},
-        {"$set": {"status": "completed", "return_owner_confirmed_at": now,
-                  "return_owner_evidence": evidence}},
+        {"$set": {"status": "completed", "return_owner_confirmed_at": now}},
         return_document=True,
     )
     if not result:
@@ -2848,6 +2944,11 @@ async def create_qr_upload_session(request_id: str, payload: CreateQRSessionPayl
     if not rental:
         raise HTTPException(404, "Rental not found.")
 
+    if payload.stage not in ("pickup_borrower", "return_borrower"):
+        raise HTTPException(403, "Only borrowers may submit condition photos.")
+    expected_status = "pickup_pending" if payload.stage == "pickup_borrower" else "active"
+    if rental.get("status") != expected_status:
+        raise HTTPException(409, "This photo stage is not currently open.")
     actor_field, _ = STAGE_TO_FIELD[payload.stage]
     if str(rental.get(actor_field, "")).strip() != payload.actor_id.strip():
         raise HTTPException(403, "Not authorized for this handoff photo slot.")
@@ -2862,6 +2963,7 @@ async def create_qr_upload_session(request_id: str, payload: CreateQRSessionPayl
         "actor_id": payload.actor_id.strip(),
         "stage": payload.stage,
         "tool_name": rental.get("tool_name", "Tool"),
+        "photo_requirements": rental.get("photo_requirements", []),
         "status": "pending",  # "pending" | "completed"
         "photo_url": None,
         "notes": None,
@@ -2884,6 +2986,7 @@ async def get_qr_upload_session(token: str):
     return {
         "rental_id": session["rental_id"],
         "stage": session["stage"],
+        "photo_requirements": session.get("photo_requirements", []),
         "tool_name": session["tool_name"],
         "status": session["status"],
         "photo_url": session.get("photo_url"),
@@ -2891,9 +2994,8 @@ async def get_qr_upload_session(token: str):
     }
 
 
-class QRCompletePayload(BaseModel):
-    photo_url: str
-    condition_notes: Optional[str] = None
+class QRCompletePayload(ConditionEvidence):
+    pass
 
 
 @router.post("/qr-session/{token}/complete")
@@ -2907,21 +3009,24 @@ async def complete_qr_upload_session(token: str, payload: QRCompletePayload):
     if datetime.now(timezone.utc).isoformat() > session["expires_at"]:
         raise HTTPException(410, "This QR code has expired.")
 
-    photo = (payload.photo_url or "").strip()
-    notes = (payload.condition_notes or "").strip()
-    if not (photo.startswith("https://") or photo.startswith("data:image/")):
-        raise HTTPException(400, "Valid photo is required.")
-    if len(notes) > 1000:
-        raise HTTPException(400, "Notes are too long.")
-
-    evidence = {"photo_url": photo, "notes": notes}
+    evidence = _safe_evidence(payload)
+    urls = evidence["photo_urls"]
+    count = len(session.get("photo_requirements") or []) or 1
+    if len(urls) != count or len(set(urls)) != count:
+        raise HTTPException(400, "Submit every required photo.")
+    if session["stage"] not in ("pickup_borrower", "return_borrower"):
+        raise HTTPException(403, "Only borrowers may submit condition photos.")
     _, evidence_field = STAGE_TO_FIELD[session["stage"]]
+    expected_status = "pickup_pending" if session["stage"] == "pickup_borrower" else "active"
     now_iso = datetime.now(timezone.utc).isoformat()
 
-    await get_rental_requests_collection().update_one(
-        {"_id": ObjectId(session["rental_id"])},
+    updated = await get_rental_requests_collection().update_one(
+        {"_id": ObjectId(session["rental_id"]), "renter_id": session["actor_id"], "status": expected_status},
         {"$set": {evidence_field: evidence, f"{evidence_field}_at": now_iso}},
     )
+
+    if not updated.matched_count:
+        raise HTTPException(409, "This photo stage is no longer open.")
 
     await sessions.update_one(
         {"token": token},
@@ -2929,6 +3034,7 @@ async def complete_qr_upload_session(token: str, payload: QRCompletePayload):
             "$set": {
                 "status": "completed",
                 "photo_url": evidence["photo_url"],
+                "photo_urls": evidence["photo_urls"],
                 "notes": evidence["notes"],
             }
         },

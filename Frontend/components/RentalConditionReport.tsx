@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Camera, ChevronDown, ChevronUp, ExternalLink, History, ShieldAlert } from "lucide-react";
-import QRHandoffButton, { HandoffStage } from "@/components/QRHandoffButton";
+
 
 export type ConditionEvidence = {
     photo_url?: string | null;
@@ -13,6 +13,7 @@ export type ConditionEvidence = {
 
 export type RentalConditionRecord = {
     id: string;
+    photo_requirements?: {title:string;instructions:string}[];
     tool_name: string;
     start_date: string;
     end_date: string;
@@ -32,36 +33,20 @@ export type RentalConditionRecord = {
 
 type Stage = {
     title: string;
-    stageKey: HandoffStage;
+    requirements?: {title:string;instructions:string}[];
     evidence?: ConditionEvidence;
     submittedAt?: string;
-    allowedRole: "owner" | "borrower";
 };
 
 function photos(evidence?: ConditionEvidence): string[] {
     if (!evidence) return [];
     const list = Array.isArray(evidence.photo_urls) ? evidence.photo_urls : [];
-    return [...new Set([...list, ...(evidence.photo_url ? [evidence.photo_url] : [])].filter(Boolean))].slice(0, 3);
+    return [...new Set([...list, ...(evidence.photo_url ? [evidence.photo_url] : [])].filter(Boolean))].slice(0, 8);
 }
 
-function EvidenceStage({
-                           stage,
-                           rentalId,
-                           actorId,
-                           userRole,
-                           onUpdate,
-                       }: {
-    stage: Stage;
-    rentalId: string;
-    actorId?: string;
-    userRole?: "owner" | "borrower";
-    onUpdate?: () => void;
-}) {
+function EvidenceStage({ stage }: { stage: Stage }) {
     const urls = photos(stage.evidence);
     const note = stage.evidence?.notes || stage.evidence?.condition_notes;
-    const isMySlot = actorId && userRole === stage.allowedRole;
-    const canUpload = Boolean(isMySlot && !stage.submittedAt && urls.length === 0);
-
     return (
         <section className="rounded-xl border border-slate-200 bg-white p-3 sm:p-4">
             <div className="flex items-start justify-between gap-2">
@@ -71,17 +56,7 @@ function EvidenceStage({
                         {stage.submittedAt ? new Date(stage.submittedAt).toLocaleString() : "Not submitted yet"}
                     </p>
                 </div>
-                {canUpload && actorId && (
-                    <QRHandoffButton
-                        rentalId={rentalId}
-                        actorId={actorId}
-                        stage={stage.stageKey}
-                        label="Upload via QR"
-                        onUploaded={() => {
-                            if (onUpdate) onUpdate();
-                        }}
-                    />
-                )}
+
             </div>
 
             {urls.length ? (
@@ -97,10 +72,11 @@ function EvidenceStage({
                         >
                             <img
                                 src={url}
-                                alt={`${stage.title} condition photo ${index + 1}`}
+                                alt={stage.requirements?.[index]?.title || `${stage.title} condition photo ${index + 1}`}
                                 className="h-full w-full object-contain"
                                 loading="lazy"
                             />
+                            <span className="absolute bottom-0 bg-white/90 px-2 text-xs">{stage.requirements?.[index]?.title || `Photo ${index+1}`}</span>
                             <ExternalLink
                                 size={14}
                                 className="absolute right-2 top-2 rounded bg-white/90 p-0.5 text-slate-600 opacity-0 group-hover:opacity-100"
@@ -121,9 +97,6 @@ function EvidenceStage({
 
 export default function RentalConditionReport({
                                                   rental,
-                                                  actorId,
-                                                  role,
-                                                  onUpdate,
                                                   defaultOpen = false,
                                               }: {
     rental: RentalConditionRecord;
@@ -136,38 +109,23 @@ export default function RentalConditionReport({
 
     const before: Stage[] = [
         {
-            title: "Owner's pickup photo",
-            stageKey: "pickup_owner",
-            evidence: rental.pickup_owner_evidence,
-            submittedAt: rental.pickup_owner_confirmed_at,
-            allowedRole: "owner",
-        },
-        {
-            title: "Borrower's pickup photo",
-            stageKey: "pickup_borrower",
+            title: "Before Rental Photos",
+            requirements: rental.photo_requirements,
             evidence: rental.pickup_borrower_evidence,
             submittedAt: rental.pickup_borrower_confirmed_at,
-            allowedRole: "borrower",
         },
     ];
 
     const after: Stage[] = [
         {
-            title: "Borrower's return photo",
-            stageKey: "return_borrower",
+            title: "After Rental Photos",
+            requirements: rental.photo_requirements,
             evidence: rental.return_borrower_evidence,
             submittedAt: rental.return_borrower_submitted_at,
-            allowedRole: "borrower",
-        },
-        {
-            title: "Owner's return inspection",
-            stageKey: "return_owner",
-            evidence: rental.return_owner_evidence,
-            submittedAt: rental.return_owner_confirmed_at,
-            allowedRole: "owner",
         },
     ];
 
+    if (!rental.pickup_borrower_confirmed_at && !rental.return_borrower_submitted_at) return null;
     return (
         <section className="mt-4 overflow-hidden rounded-xl border border-slate-200 bg-white">
             <button
@@ -177,7 +135,7 @@ export default function RentalConditionReport({
                 aria-expanded={open}
             >
         <span className="flex items-center gap-2 text-sm font-semibold text-[#001F3F]">
-          <History size={17} /> View Condition Report
+          <History size={17} /> View Condition Photos
         </span>
                 {open ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
             </button>
@@ -185,7 +143,7 @@ export default function RentalConditionReport({
             {open && (
                 <div className="border-t border-slate-200 p-4">
                     <p className="mb-4 text-xs text-slate-500">
-                        Photos and notes are recorded per rental. Both the owner and borrower can review their submissions,
+                        Borrowers submit condition photos. Both parties can review the photos and notes,
                         including after return. Submitted evidence cannot be edited through this report.
                     </p>
 
@@ -201,32 +159,24 @@ export default function RentalConditionReport({
 
                     <div className="grid gap-4 lg:grid-cols-2">
                         <div>
-                            <h3 className="mb-2 text-sm font-bold text-emerald-800">Rental Pickup Condition</h3>
+                            <h3 className="mb-2 text-sm font-bold text-emerald-800">Before Rental</h3>
                             <div className="space-y-3">
                                 {before.map((stage) => (
                                     <EvidenceStage
                                         key={stage.title}
                                         stage={stage}
-                                        rentalId={rental.id}
-                                        actorId={actorId}
-                                        userRole={role}
-                                        onUpdate={onUpdate}
                                     />
                                 ))}
                             </div>
                         </div>
 
                         <div>
-                            <h3 className="mb-2 text-sm font-bold text-blue-800">Rental Return Condition</h3>
+                            <h3 className="mb-2 text-sm font-bold text-blue-800">After Rental</h3>
                             <div className="space-y-3">
                                 {after.map((stage) => (
                                     <EvidenceStage
                                         key={stage.title}
                                         stage={stage}
-                                        rentalId={rental.id}
-                                        actorId={actorId}
-                                        userRole={role}
-                                        onUpdate={onUpdate}
                                     />
                                 ))}
                             </div>

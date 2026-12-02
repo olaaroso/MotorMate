@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from app.core.database import db_instance
 from app.services.ml_service import predict_maintenance
+from app.services.maintenance_history import history_adjusted_prediction
 from app.services.vin_service import vin_decoder
 
 router = APIRouter(prefix="/api/predict", tags=["Repair Predictions"])
@@ -40,10 +41,10 @@ async def create_vehicle_prediction(
         model_name: str,
         year: int,
         driving_habits: str,
-        climate_condition: str,
-        primary_usage: str,
-        recent_major_service: str,
         vehicles_collection,
+        climate_condition: str = "Moderate",
+        primary_usage: str = "Daily Commuting",
+        recent_major_service: str = "Not Sure",
 ) -> dict:
     prediction_results = await predict_maintenance(
         make=make,
@@ -87,6 +88,7 @@ async def create_vehicle_prediction(
             }
         },
     )
+    adjusted = await history_adjusted_prediction(vehicles_collection.database, vehicle, prediction_snapshot)
     return {
         "vehicle_id": vehicle_id,
         "vehicle": {
@@ -95,10 +97,10 @@ async def create_vehicle_prediction(
             "ModelYear": str(year),
         },
         "mileage_analyzed": mileage,
-        "upcoming_repairs": prediction_results["predictions"],
+        "upcoming_repairs": adjusted["upcoming_repairs"],
         "model_version": prediction_results["model_version"],
         "generated_at": generated_at,
-        "prediction": prediction_snapshot,
+        "prediction": adjusted,
     }
 
 
@@ -234,5 +236,7 @@ async def get_vehicle_prediction(vehicle_id: str, owner_id: str):
     return {
         "vehicle_id": vehicle_id,
         "model_profile": vehicle.get("maintenance_model_profile"),
-        "prediction": vehicle.get("maintenance_prediction"),
+        "prediction": await history_adjusted_prediction(
+            db_instance.db, vehicle, vehicle.get("maintenance_prediction")
+        ),
     }

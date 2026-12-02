@@ -1,4 +1,7 @@
 import logging
+import asyncio
+from contextlib import suppress
+from app.services.rental_lifecycle import rental_lifecycle_worker
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -34,9 +37,14 @@ async def lifespan(app: FastAPI):
     await connect_to_mongo()
     logger.info("Application startup complete")
 
-    yield
-
-    await close_mongo_connection()
+    task = asyncio.create_task(rental_lifecycle_worker())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+        await close_mongo_connection()
     logger.info("Application shutdown complete")
 
 

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
+import { ToolRating } from "@/components/ToolReviews";
 import { auth } from "@/lib/firebase";
 import {
   Search,
@@ -13,7 +14,6 @@ import {
   BatteryCharging,
   Gauge,
   ArrowRight,
-  Star,
   Package,
   Plus,
   CalendarDays,
@@ -57,8 +57,8 @@ const DEFAULT_TOOLS: ToolItem[] = [
     category: "Lifting",
     price: 18,
     distance: 1.2,
-    rating: 4.9,
-    reviews: 24,
+    rating: 0,
+    reviews: 0,
     seller_name: "Mike R.",
   },
   {
@@ -67,8 +67,8 @@ const DEFAULT_TOOLS: ToolItem[] = [
     category: "Power Tools",
     price: 14,
     distance: 2.4,
-    rating: 4.8,
-    reviews: 18,
+    rating: 0,
+    reviews: 0,
     seller_name: "Alex T.",
   },
   {
@@ -77,8 +77,8 @@ const DEFAULT_TOOLS: ToolItem[] = [
     category: "Diagnostics",
     price: 12,
     distance: 3.1,
-    rating: 5.0,
-    reviews: 31,
+    rating: 0,
+    reviews: 0,
     seller_name: "Chris M.",
   },
   {
@@ -87,8 +87,8 @@ const DEFAULT_TOOLS: ToolItem[] = [
     category: "Hand Tools",
     price: 16,
     distance: 3.8,
-    rating: 4.7,
-    reviews: 15,
+    rating: 0,
+    reviews: 0,
     seller_name: "Daniel S.",
   },
 ];
@@ -504,18 +504,7 @@ export default function ToolDropPage() {
                           </div>
 
                           <div className="mt-3 flex items-center gap-1 text-sm">
-                            <Star
-                                size={15}
-                                className="fill-amber-400 text-amber-400"
-                            />
-
-                            <span className="font-semibold">
-                        {tool.rating}
-                      </span>
-
-                            <span className="text-gray-400">
-                        ({tool.reviews})
-                      </span>
+                            <ToolRating rating={tool.rating || 0} count={tool.reviews || 0}/>
                           </div>
 
                           <div className="mt-4 space-y-2 border-t pt-4 text-sm text-gray-500">

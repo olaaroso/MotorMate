@@ -100,6 +100,8 @@ export default function VehicleCard({
     const vehicleId = getVehicleId(vehicle);
     const isVinVehicle = Boolean(vehicle.vin);
 
+    const [recentlyServiced, setRecentlyServiced] = useState<{part: string; service_date: string; mileage: number}[]>([]);
+    const [serviceRevision, setServiceRevision] = useState(0);
     const [activeTab, setActiveTab] = useState<VehicleTab>("Overview");
     const [menuOpen, setMenuOpen] = useState(false);
 
@@ -166,6 +168,7 @@ export default function VehicleCard({
                 if (!response.ok) {
                     if (!cancelled) {
                         setPredictions([]);
+                        setRecentlyServiced([]);
                         onPredictionUpdated?.(vehicleId, null);
                     }
                     return;
@@ -176,12 +179,14 @@ export default function VehicleCard({
 
                 if (!cancelled) {
                     setPredictions(upcoming);
+                    setRecentlyServiced(data.prediction?.recently_serviced || []);
                     onPredictionUpdated?.(vehicleId, upcoming[0] || null);
                 }
             } catch (error) {
                 console.warn("Saved prediction fetch error:", error);
                 if (!cancelled) {
                     setPredictions([]);
+                        setRecentlyServiced([]);
                     onPredictionUpdated?.(vehicleId, null);
                 }
             } finally {
@@ -196,7 +201,7 @@ export default function VehicleCard({
         return () => {
             cancelled = true;
         };
-    }, [vehicleId, vehicle.owner_id, onPredictionUpdated]);
+    }, [vehicleId, vehicle.owner_id, onPredictionUpdated, activeTab, displayMileage, serviceRevision]);
 
     const handleRunDiagnostics = async () => {
         const currentUserId = vehicle.owner_id || auth.currentUser?.uid;
@@ -225,6 +230,7 @@ export default function VehicleCard({
             const upcoming: PredictionItem[] = data.upcoming_repairs || [];
 
             setPredictions(upcoming);
+                    setRecentlyServiced(data.prediction?.recently_serviced || []);
             onPredictionUpdated?.(vehicleId, upcoming[0] || null);
 
         } catch (error) {
@@ -638,7 +644,7 @@ export default function VehicleCard({
                                     <Loader2 size={18} className="animate-spin text-[#001F3F]" />
                                     {diagnosticsLoading ? "Running predictive analysis..." : "Loading saved forecast..."}
                                 </div>
-                            ) : predictions.length > 0 ? (
+                            ) : predictions.length > 0 || recentlyServiced.length > 0 ? (
                                 <div>
                                     <div className="flex items-center justify-between border-b border-slate-200 pb-3 mb-4">
                                         <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -649,13 +655,14 @@ export default function VehicleCard({
                     </span>
                                     </div>
 
-                                    {isNoneExpected ? (
+                                    {recentlyServiced.length > 0 && <div className="mb-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">Recently serviced: {recentlyServiced.map(item => item.part).join(", ")}. See full report for details.</div>}
+                                    {isNoneExpected || predictions.length === 0 ? (
                                         <div className="mb-5 rounded-xl border border-emerald-100 bg-emerald-50 p-5 text-center shadow-sm">
                                             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-600 mb-3">
                                                 <Sparkles size={24} />
                                             </div>
-                                            <p className="font-semibold text-emerald-800">Your vehicle is looking great!</p>
-                                            <p className="mt-1 text-sm text-emerald-600">Our ML model doesn't predict any immediate maintenance needs based on your current mileage and driving habits.</p>
+                                            <p className="font-semibold text-emerald-800">No immediate recommendations</p>
+                                            <p className="mt-1 text-sm text-emerald-600">No outstanding recommendations from the current forecast and service history. Continue routine inspections.</p>
                                         </div>
                                     ) : (
                                         <div className="space-y-3">
@@ -736,6 +743,7 @@ export default function VehicleCard({
                         onSummaryChange={
                             setServiceSummary
                         }
+                        onRecordsChanged={() => setServiceRevision(value => value + 1)}
                         onMileageUpdated={(newMileage) => {
                             setDisplayMileage(newMileage);
                             onVehicleUpdated?.({

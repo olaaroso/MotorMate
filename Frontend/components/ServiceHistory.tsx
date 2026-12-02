@@ -62,6 +62,7 @@ type ServiceHistoryProps = {
 
   onSummaryChange: (summary: ServiceHistorySummary) => void;
   onMileageUpdated?: (newMileage: number) => void;
+  onRecordsChanged?: () => void;
 };
 
 type ServiceForm = {
@@ -137,6 +138,7 @@ export default function ServiceHistory({
   currentMileage,
   onSummaryChange,
   onMileageUpdated,
+  onRecordsChanged,
 }: ServiceHistoryProps) {
   const resolvedOwnerId = ownerId || auth.currentUser?.uid || "";
 
@@ -375,6 +377,7 @@ export default function ServiceHistory({
       }
 
       await loadRecords();
+      onRecordsChanged?.();
 
       setModalOpen(false);
       setEditingRecord(null);
@@ -473,6 +476,7 @@ export default function ServiceHistory({
       }
 
       await loadRecords();
+      onRecordsChanged?.();
     } catch (deleteError) {
       console.error("Service history delete error:", deleteError);
 
@@ -708,13 +712,20 @@ export default function ServiceHistory({
 
                   <input
                     name="partName"
+                    list="supported-maintenance-parts"
                     type="text"
                     value={form.partName}
                     onChange={handleFormChange}
-                    placeholder="e.g. Battery"
+                    placeholder="Search or enter a custom part"
                     className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#001F3F] focus:ring-2 focus:ring-[#001F3F]/10"
                     required
                   />
+                  <datalist id="supported-maintenance-parts">
+                    {["Battery", "Brake Pads", "Timing Belt", "Spark Plugs", "Alternator", "Transmission Fluid Flush", "Suspension Struts"].map((part) => (
+                      <option key={part} value={part} />
+                    ))}
+                  </datalist>
+                  <p className="mt-1 text-xs text-slate-500">Select a suggested part or enter your own. Custom parts may not affect predictions.</p>
                 </div>
               )}
 

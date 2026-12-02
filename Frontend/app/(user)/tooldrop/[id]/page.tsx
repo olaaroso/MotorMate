@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import ToolReviews from "@/components/ToolReviews";
 import { useParams } from "next/navigation";
 import { onAuthStateChanged } from "firebase/auth";
 import { doc, getDoc } from "firebase/firestore";
@@ -1356,6 +1357,7 @@ export default function ToolDetailsPage() {
           </section>
         </aside>
       </div>
+      <ToolReviews listingId={listingId}/>
     </div>
   );
 }
