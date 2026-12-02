@@ -1,4 +1,9 @@
+import base64
+import binascii
+import hashlib
+import re
 import secrets
+from io import BytesIO
 
 from datetime import date, datetime, timezone, timedelta
 
@@ -9,13 +14,16 @@ from app.services.rental_lifecycle import rental_today, reconcile_rentals, late_
 
 from bson import ObjectId
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from PIL import Image
 
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 
 
 from app.core.database import db_instance
+from app.core.firebase_auth import require_firebase_user, require_matching_uid
 
 
 router = APIRouter(
@@ -378,6 +386,7 @@ def serialize_mongo_document(document: dict):
     document["id"] = str(document["_id"])
 
     document.pop("_id", None)
+    document.pop("qr_uploads", None)
 
 
 
@@ -420,6 +429,15 @@ async def get_tool_reviews(listing_id: str, offset: int = 0, limit: int = 10):
         name = parts[0] + (" " + parts[-1][0] + "." if len(parts) > 1 else "") if parts else "Borrower"
         results.append({"id": str(rental["_id"]), "reviewer": name, **rental["tool_review"]})
     return {"rating": average, "count": count, "distribution": distribution, "results": results}
+
+def serialize_public_listing(document: dict) -> dict:
+    fields = (
+        "owner_id", "seller_name", "item_name", "category", "condition",
+        "price", "deposit", "distance", "rating", "reviews", "location",
+        "zip_code", "availability", "description", "specifications",
+        "photo_urls", "photo_requirements", "created_at",
+    )
+    return {"id": str(document["_id"]), **{key: document[key] for key in fields if key in document}}
 
 
 async def normalize_legacy_listing_availability(
@@ -564,7 +582,7 @@ async def list_listings(
 
             results.append(
 
-                serialize_mongo_document(tool)
+                serialize_public_listing(tool)
 
             )
 
@@ -625,9 +643,10 @@ async def list_listings(
 async def get_owner_listings(
 
     owner_id: str,
-
+    current_user: dict = Depends(require_firebase_user),
 ):
 
+    owner_id = require_matching_uid(owner_id, current_user)
     owner_id = owner_id.strip()
 
 
@@ -810,7 +829,7 @@ async def get_listing(
         return {
 
             "listing":
-                serialize_mongo_document(tool),
+                serialize_public_listing(tool),
 
             "reserved_ranges":
                 reserved_ranges,
@@ -860,9 +879,10 @@ async def get_listing(
 async def create_listing(
 
     payload: DIYListingCreate,
-
+    current_user: dict = Depends(require_firebase_user),
 ):
 
+    owner_id = require_matching_uid(payload.owner_id, current_user)
     tools_collection = get_tools_collection()
 
 
@@ -882,6 +902,7 @@ async def create_listing(
     try:
 
         doc = payload.model_dump()
+        doc["owner_id"] = owner_id
         doc.update({"rating": 0, "reviews": 0})
 
 
@@ -963,9 +984,10 @@ async def update_listing(
     owner_id: str,
 
     payload: DIYListingUpdate,
-
+    current_user: dict = Depends(require_firebase_user),
 ):
 
+    owner_id = require_matching_uid(owner_id, current_user)
     if not ObjectId.is_valid(listing_id):
 
         raise HTTPException(
@@ -1155,9 +1177,10 @@ async def delete_listing(
     listing_id: str,
 
     owner_id: str,
-
+    current_user: dict = Depends(require_firebase_user),
 ):
 
+    owner_id = require_matching_uid(owner_id, current_user)
     if not ObjectId.is_valid(listing_id):
 
         raise HTTPException(
@@ -1283,7 +1306,7 @@ async def delete_listing(
 async def create_rental_request(
 
     payload: RentalRequestCreate,
-
+    current_user: dict = Depends(require_firebase_user),
 ):
     await reconcile_rentals()
 
@@ -1300,6 +1323,7 @@ async def create_rental_request(
     by the renter.
 
     """
+    require_matching_uid(payload.renter_id, current_user)
 
 
 
@@ -1878,10 +1902,11 @@ async def create_rental_request(
 async def get_renter_rental_requests(
 
     renter_id: str,
-
+    current_user: dict = Depends(require_firebase_user),
 ):
     await reconcile_rentals()
 
+    renter_id = require_matching_uid(renter_id, current_user)
     renter_id = renter_id.strip()
 
 
@@ -2003,10 +2028,11 @@ async def get_renter_rental_requests(
 async def get_owner_rental_requests(
 
     owner_id: str,
-
+    current_user: dict = Depends(require_firebase_user),
 ):
     await reconcile_rentals()
 
+    owner_id = require_matching_uid(owner_id, current_user)
     owner_id = owner_id.strip()
 
 
@@ -2114,7 +2140,9 @@ async def get_owner_rental_requests(
 async def approve_rental_request(
     request_id: str,
     owner_id: str,
+    current_user: dict = Depends(require_firebase_user),
 ):
+    owner_id = require_matching_uid(owner_id, current_user)
     await reconcile_rentals()
     if not ObjectId.is_valid(request_id):
         raise HTTPException(
@@ -2368,7 +2396,12 @@ async def approve_rental_request(
 # =========================================================
 
 @router.patch("/rental-requests/{request_id}/borrower-cancel")
-async def borrower_cancel_rental(request_id: str, renter_id: str):
+async def borrower_cancel_rental(
+    request_id: str,
+    renter_id: str,
+    current_user: dict = Depends(require_firebase_user),
+):
+    renter_id = require_matching_uid(renter_id, current_user)
     if not ObjectId.is_valid(request_id):
         raise HTTPException(status_code=400, detail="Invalid rental request ID.")
 
@@ -2448,7 +2481,12 @@ async def borrower_cancel_rental(request_id: str, renter_id: str):
 # =========================================================
 
 @router.patch("/rental-requests/{request_id}/cancel")
-async def cancel_rental(request_id: str, owner_id: str):
+async def cancel_rental(
+    request_id: str,
+    owner_id: str,
+    current_user: dict = Depends(require_firebase_user),
+):
+    owner_id = require_matching_uid(owner_id, current_user)
     if not ObjectId.is_valid(request_id):
         raise HTTPException(
             status_code=400,
@@ -2606,13 +2644,13 @@ async def borrower_evidence(rentals, request_id, renter_id, field, payload):
         raise HTTPException(404, "Rental not found.")
     evidence = _safe_evidence(payload)
     previous = rental.get(field) or {}
-    if not evidence["photo_urls"] and previous.get("photo_url"):
+    if previous.get("photo_url") or previous.get("photo_urls"):
         evidence = {**previous, "notes": evidence["notes"] or previous.get("notes", "")}
     requirements = rental.get("photo_requirements") or []
     urls = evidence.get("photo_urls") or ([evidence["photo_url"]] if evidence.get("photo_url") else [])
     if requirements and (len(urls) != len(requirements) or len(set(urls)) != len(urls)):
         raise HTTPException(400, "Submit a distinct photo for every required angle.")
-    return evidence
+    return evidence, rental.get(field)
 
 
 async def _notify_handoff(user_id: str, title: str, message: str) -> None:
@@ -2632,7 +2670,11 @@ async def _notify_handoff(user_id: str, title: str, message: str) -> None:
 
 
 @router.patch("/rental-requests/{request_id}/pickup/owner")
-async def owner_confirm_pickup(request_id: str, owner_id: str, payload: ConditionEvidence):
+async def owner_confirm_pickup(
+    request_id: str, owner_id: str, payload: ConditionEvidence,
+    current_user: dict = Depends(require_firebase_user),
+):
+    owner_id = require_matching_uid(owner_id, current_user)
     await reconcile_rentals()
     if not ObjectId.is_valid(request_id) or not owner_id.strip():
         raise HTTPException(400, "Valid rental ID and owner_id required.")
@@ -2663,14 +2705,19 @@ async def owner_confirm_pickup(request_id: str, owner_id: str, payload: Conditio
 
 
 @router.patch("/rental-requests/{request_id}/pickup/borrower")
-async def borrower_confirm_pickup(request_id: str, renter_id: str, payload: ConditionEvidence):
+async def borrower_confirm_pickup(
+    request_id: str, renter_id: str, payload: ConditionEvidence,
+    current_user: dict = Depends(require_firebase_user),
+):
+    renter_id = require_matching_uid(renter_id, current_user)
     if not ObjectId.is_valid(request_id) or not renter_id.strip():
         raise HTTPException(400, "Valid rental ID and renter_id required.")
     rentals = get_rental_requests_collection()
-    evidence = await borrower_evidence(rentals, request_id, renter_id, "pickup_borrower_evidence", payload)
+    evidence, previous = await borrower_evidence(rentals, request_id, renter_id, "pickup_borrower_evidence", payload)
     now = datetime.now(timezone.utc).isoformat()
     result = await rentals.find_one_and_update(
-        {"_id": ObjectId(request_id), "renter_id": renter_id.strip(), "status": "pickup_pending", "handoff_issue_open": {"$ne": True}},
+        {"_id": ObjectId(request_id), "renter_id": renter_id.strip(), "status": "pickup_pending", "pickup_borrower_evidence": previous,
+         "handoff_issue_open": {"$ne": True}},
         {"$set": {"status": "active", "pickup_borrower_confirmed_at": now,
                   "pickup_borrower_evidence": evidence}},
         return_document=True,
@@ -2683,18 +2730,23 @@ async def borrower_confirm_pickup(request_id: str, renter_id: str, payload: Cond
 
 
 @router.patch("/rental-requests/{request_id}/return/borrower")
-async def borrower_request_return(request_id: str, renter_id: str, payload: ReturnEvidence):
+async def borrower_request_return(
+    request_id: str, renter_id: str, payload: ReturnEvidence,
+    current_user: dict = Depends(require_firebase_user),
+):
+    renter_id = require_matching_uid(renter_id, current_user)
     await reconcile_rentals()
     if not ObjectId.is_valid(request_id) or not renter_id.strip():
         raise HTTPException(400, "Valid rental ID and renter_id required.")
     rentals = get_rental_requests_collection()
-    evidence = await borrower_evidence(rentals, request_id, renter_id, "return_borrower_evidence", payload)
+    evidence, previous = await borrower_evidence(rentals, request_id, renter_id, "return_borrower_evidence", payload)
     current = await rentals.find_one({"_id": ObjectId(request_id), "renter_id": renter_id.strip()})
     fees = late_fee_fields(current or {}, rental_today())
     now = datetime.now(timezone.utc).isoformat()
     updates = {"status": "return_pending", "return_borrower_submitted_at": now,
                "return_borrower_evidence": evidence, **fees}
-    query = {"_id": ObjectId(request_id), "renter_id": renter_id.strip(), "status": "active"}
+    query = {"_id": ObjectId(request_id), "renter_id": renter_id.strip(), "status": "active",
+             "return_borrower_evidence": previous}
     if payload.tool_review is not None:
         if not current or current.get("owner_id") == renter_id.strip():
             raise HTTPException(403, "You cannot review your own tool.")
@@ -2710,7 +2762,11 @@ async def borrower_request_return(request_id: str, renter_id: str, payload: Retu
 
 
 @router.patch("/rental-requests/{request_id}/return/owner")
-async def owner_confirm_return(request_id: str, owner_id: str, payload: ConditionEvidence):
+async def owner_confirm_return(
+    request_id: str, owner_id: str, payload: ConditionEvidence,
+    current_user: dict = Depends(require_firebase_user),
+):
+    owner_id = require_matching_uid(owner_id, current_user)
     if not ObjectId.is_valid(request_id) or not owner_id.strip():
         raise HTTPException(400, "Valid rental ID and owner_id required.")
     if payload.photo_url or payload.photo_urls:
@@ -2754,7 +2810,12 @@ class HandoffIssue(BaseModel):
 
 
 @router.patch("/rental-requests/{request_id}/pickup/undo-owner")
-async def undo_owner_pickup(request_id: str, owner_id: str):
+async def undo_owner_pickup(
+    request_id: str,
+    owner_id: str,
+    current_user: dict = Depends(require_firebase_user),
+):
+    owner_id = require_matching_uid(owner_id, current_user)
     if not ObjectId.is_valid(request_id) or not owner_id.strip():
         raise HTTPException(400, "Valid rental ID and owner_id required.")
     rentals = get_rental_requests_collection()
@@ -2764,7 +2825,9 @@ async def undo_owner_pickup(request_id: str, owner_id: str):
          "status": "pickup_pending"},
         {"$set": {"status": "approved", "pickup_undone_at": now,
                   "handoff_issue_open": False},
-         "$unset": {"pickup_owner_confirmed_at": "", "pickup_owner_evidence": ""}},
+         "$unset": {"pickup_owner_confirmed_at": "", "pickup_owner_evidence": "",
+                    "pickup_borrower_evidence": "", "pickup_borrower_evidence_at": "",
+                    "qr_uploads.pickup_owner": "", "qr_uploads.pickup_borrower": ""}},
         return_document=True,
     )
     if not updated:
@@ -2775,7 +2838,14 @@ async def undo_owner_pickup(request_id: str, owner_id: str):
 
 
 @router.patch("/rental-requests/{request_id}/handoff/report")
-async def report_handoff_issue(request_id: str, role: str, user_id: str, payload: HandoffIssue):
+async def report_handoff_issue(
+    request_id: str,
+    role: str,
+    user_id: str,
+    payload: HandoffIssue,
+    current_user: dict = Depends(require_firebase_user),
+):
+    user_id = require_matching_uid(user_id, current_user)
     if not ObjectId.is_valid(request_id) or role not in ("owner", "borrower") or not user_id.strip():
         raise HTTPException(400, "Invalid rental ID, role, or user ID.")
     rentals = get_rental_requests_collection()
@@ -2807,7 +2877,9 @@ async def report_handoff_issue(request_id: str, role: str, user_id: str, payload
 async def reject_rental_request(
     request_id: str,
     owner_id: str,
+    current_user: dict = Depends(require_firebase_user),
 ):
+    owner_id = require_matching_uid(owner_id, current_user)
     if not ObjectId.is_valid(request_id):
         raise HTTPException(
             status_code=400,
@@ -2914,19 +2986,18 @@ async def reject_rental_request(
 # QR HANDOFF PHOTO SESSIONS
 # =========================================================
 
-HandoffStage = Literal[
-    "pickup_owner",
-    "pickup_borrower",
-    "return_borrower",
-    "return_owner",
-]
+HandoffStage = Literal["pickup_owner", "pickup_borrower", "return_borrower", "return_owner"]
 
-STAGE_TO_FIELD = {
-    "pickup_owner": ("owner_id", "pickup_owner_evidence"),
-    "pickup_borrower": ("renter_id", "pickup_borrower_evidence"),
-    "return_borrower": ("renter_id", "return_borrower_evidence"),
-    "return_owner": ("owner_id", "return_owner_evidence"),
+# Each QR photo belongs to the same actor and state as its confirmation.
+QR_STAGES = {
+    "pickup_borrower": ("renter_id", "pickup_pending", "pickup_borrower_evidence"),
+    "return_borrower": ("renter_id", "active", "return_borrower_evidence"),
 }
+QR_TOKEN = re.compile(r"([0-9a-f]{24})\.([a-z_]+)\.[A-Za-z0-9_-]{43}")
+JPEG_PREFIX = "data:image/jpeg;base64,"
+MAX_JPEG_BYTES = 768 * 1024
+MAX_JPEG_URL_CHARS = len(JPEG_PREFIX) + 4 * ((MAX_JPEG_BYTES + 2) // 3)
+MAX_QR_REQUEST_BYTES = 3 * 1024 * 1024 + 16 * 1024
 
 
 class CreateQRSessionPayload(BaseModel):
@@ -2934,110 +3005,153 @@ class CreateQRSessionPayload(BaseModel):
     stage: HandoffStage
 
 
+class QRCompletePayload(BaseModel):
+    photo_urls: list[str] = Field(default_factory=list, max_length=8)
+    photo_url: Optional[str] = Field(default=None, max_length=MAX_JPEG_URL_CHARS)
+    condition_notes: Optional[str] = Field(default=None, max_length=1000)
+
+
+def _qr_stage_filter(stage: str, uid: str) -> dict:
+    actor, status, evidence = QR_STAGES[stage]
+    match = {
+        actor: uid,
+        "status": status,
+        f"{evidence}.photo_url": {"$in": [None, ""]},
+        f"{evidence}.photo_urls.0": {"$exists": False},
+    }
+    if stage.startswith("pickup_"):
+        match["handoff_issue_open"] = {"$ne": True}
+    return match
+
+
+def _qr_digest(token: str) -> str:
+    return hashlib.sha256(token.encode("ascii")).hexdigest()
+
+
 @router.post("/rental-requests/{request_id}/qr-session")
-async def create_qr_upload_session(request_id: str, payload: CreateQRSessionPayload):
+async def create_qr_upload_session(
+    request_id: str,
+    payload: CreateQRSessionPayload,
+    response: Response,
+    current_user: dict = Depends(require_firebase_user),
+):
+    uid = require_matching_uid(payload.actor_id, current_user)
     if not ObjectId.is_valid(request_id):
         raise HTTPException(400, "Invalid rental ID.")
 
     rentals = get_rental_requests_collection()
-    rental = await rentals.find_one({"_id": ObjectId(request_id)})
-    if not rental:
-        raise HTTPException(404, "Rental not found.")
-
-    if payload.stage not in ("pickup_borrower", "return_borrower"):
+    if payload.stage not in QR_STAGES:
         raise HTTPException(403, "Only borrowers may submit condition photos.")
-    expected_status = "pickup_pending" if payload.stage == "pickup_borrower" else "active"
-    if rental.get("status") != expected_status:
-        raise HTTPException(409, "This photo stage is not currently open.")
-    actor_field, _ = STAGE_TO_FIELD[payload.stage]
-    if str(rental.get(actor_field, "")).strip() != payload.actor_id.strip():
+    rental_id = ObjectId(request_id)
+    actor_field, _, _ = QR_STAGES[payload.stage]
+    if not await rentals.find_one({"_id": rental_id, actor_field: uid}, {"_id": 1}):
         raise HTTPException(403, "Not authorized for this handoff photo slot.")
 
-    token = secrets.token_urlsafe(24)
-    now = datetime.now(timezone.utc)
-    expires_at = (now + timedelta(minutes=10)).isoformat()
-
-    session_doc = {
-        "token": token,
-        "rental_id": request_id,
-        "actor_id": payload.actor_id.strip(),
-        "stage": payload.stage,
-        "tool_name": rental.get("tool_name", "Tool"),
-        "photo_requirements": rental.get("photo_requirements", []),
-        "status": "pending",  # "pending" | "completed"
-        "photo_url": None,
-        "notes": None,
-        "created_at": now.isoformat(),
-        "expires_at": expires_at,
-    }
-    await db_instance.db["handoff_upload_sessions"].insert_one(session_doc)
+    token = f"{rental_id}.{payload.stage}.{secrets.token_urlsafe(32)}"
+    expires_at = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
+    session = {"digest": _qr_digest(token), "uid": uid, "expires_at": expires_at, "completed": False}
+    result = await rentals.update_one(
+        {"_id": rental_id, **_qr_stage_filter(payload.stage, uid)},
+        {"$set": {f"qr_uploads.{payload.stage}": session}},
+    )
+    if result.matched_count == 0:
+        raise HTTPException(409, "This handoff photo slot is no longer open.")
+    response.headers["Cache-Control"] = "no-store"
     return {"token": token, "expires_at": expires_at}
 
 
-@router.get("/qr-session/{token}")
-async def get_qr_upload_session(token: str):
-    session = await db_instance.db["handoff_upload_sessions"].find_one({"token": token})
-    if not session:
+async def _qr_session(token: str, *, include_evidence: bool = False):
+    match = QR_TOKEN.fullmatch(token)
+    if not match or match[2] not in QR_STAGES:
         raise HTTPException(404, "Upload session not found.")
-
-    if datetime.now(timezone.utc).isoformat() > session["expires_at"] and session["status"] != "completed":
+    stage = match[2]
+    field = f"qr_uploads.{stage}"
+    query = {"_id": ObjectId(match[1]), f"{field}.digest": _qr_digest(token)}
+    projection = {"tool_name": 1, "photo_requirements": 1, field: 1}
+    if include_evidence:
+        projection[QR_STAGES[stage][2]] = 1
+    rental = await get_rental_requests_collection().find_one(query, projection)
+    if rental is None:
+        raise HTTPException(404, "Upload session not found.")
+    session = rental["qr_uploads"][stage]
+    if session["expires_at"] <= datetime.now(timezone.utc).isoformat():
         raise HTTPException(410, "This QR code has expired. Generate a new one on your computer.")
+    return stage, field, query, rental, session
 
+
+@router.get("/qr-session/{token}")
+async def get_qr_upload_session(token: str, response: Response):
+    stage, _, query, rental, session = await _qr_session(token)
+    if not session["completed"] and not await get_rental_requests_collection().find_one(
+        {**query, **_qr_stage_filter(stage, session["uid"])}, {"_id": 1}
+    ):
+        raise HTTPException(409, "This handoff photo slot is no longer open.")
+    response.headers["Cache-Control"] = "no-store"
     return {
-        "rental_id": session["rental_id"],
-        "stage": session["stage"],
-        "photo_requirements": session.get("photo_requirements", []),
-        "tool_name": session["tool_name"],
-        "status": session["status"],
-        "photo_url": session.get("photo_url"),
-        "notes": session.get("notes"),
+        "stage": stage,
+        "tool_name": rental.get("tool_name", "Tool"),
+        "photo_requirements": rental.get("photo_requirements") or [],
+        "status": "completed" if session["completed"] else "pending",
     }
 
 
-class QRCompletePayload(ConditionEvidence):
-    pass
+def _validate_qr_jpeg(data_url: str) -> None:
+    if not data_url.startswith(JPEG_PREFIX):
+        raise HTTPException(400, "A JPEG condition photo is required.")
+    try:
+        photo = base64.b64decode(data_url[len(JPEG_PREFIX):], validate=True)
+        if len(photo) > MAX_JPEG_BYTES:
+            raise HTTPException(413, "This condition photo is too large.")
+        with Image.open(BytesIO(photo), formats=("JPEG",)) as image:
+            if max(image.size) > 1200:
+                raise HTTPException(413, "Condition photos may be at most 1200 pixels on either side.")
+            image.load()
+    except (binascii.Error, OSError, ValueError, Image.DecompressionBombError):
+        raise HTTPException(400, "The condition photo must contain a valid JPEG image.") from None
 
 
 @router.post("/qr-session/{token}/complete")
-async def complete_qr_upload_session(token: str, payload: QRCompletePayload):
-    sessions = db_instance.db["handoff_upload_sessions"]
-    session = await sessions.find_one({"token": token})
-    if not session:
-        raise HTTPException(404, "Upload session not found.")
-    if session["status"] == "completed":
+async def complete_qr_upload_session(token: str, request: Request, response: Response):
+    stage, field, query, rental, session = await _qr_session(token, include_evidence=True)
+    if session["completed"]:
         raise HTTPException(409, "A photo has already been submitted for this QR session.")
-    if datetime.now(timezone.utc).isoformat() > session["expires_at"]:
+
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > MAX_QR_REQUEST_BYTES:
+            raise HTTPException(413, "This condition photo is too large.")
+        body.extend(chunk)
+    try:
+        payload = QRCompletePayload.model_validate_json(body)
+    except ValueError:
+        raise HTTPException(422, "A JPEG image and optional condition notes are required.") from None
+    photos = payload.photo_urls or ([payload.photo_url] if payload.photo_url else [])
+    count = len(rental.get("photo_requirements") or []) or 1
+    if len(photos) != count or len(set(photos)) != count:
+        raise HTTPException(400, "Submit a distinct photo for every required angle.")
+    for photo in photos:
+        if len(photo) > MAX_JPEG_URL_CHARS:
+            raise HTTPException(413, "This condition photo is too large.")
+        await run_in_threadpool(_validate_qr_jpeg, photo)
+
+    now = datetime.now(timezone.utc).isoformat()
+    if session["expires_at"] <= now:
         raise HTTPException(410, "This QR code has expired.")
+    _, _, evidence_field = QR_STAGES[stage]
+    existing = rental.get(evidence_field)
+    evidence = dict(existing) if isinstance(existing, dict) else {}
+    evidence["photo_url"] = photos[0]
+    evidence["photo_urls"] = photos
+    if payload.condition_notes:
+        evidence["notes"] = payload.condition_notes.strip()
 
-    evidence = _safe_evidence(payload)
-    urls = evidence["photo_urls"]
-    count = len(session.get("photo_requirements") or []) or 1
-    if len(urls) != count or len(set(urls)) != count:
-        raise HTTPException(400, "Submit every required photo.")
-    if session["stage"] not in ("pickup_borrower", "return_borrower"):
-        raise HTTPException(403, "Only borrowers may submit condition photos.")
-    _, evidence_field = STAGE_TO_FIELD[session["stage"]]
-    expected_status = "pickup_pending" if session["stage"] == "pickup_borrower" else "active"
-    now_iso = datetime.now(timezone.utc).isoformat()
-
-    updated = await get_rental_requests_collection().update_one(
-        {"_id": ObjectId(session["rental_id"]), "renter_id": session["actor_id"], "status": expected_status},
-        {"$set": {evidence_field: evidence, f"{evidence_field}_at": now_iso}},
+    # One conditional Mongo write both consumes the token and records the photo.
+    result = await get_rental_requests_collection().update_one(
+        {**query, **_qr_stage_filter(stage, session["uid"]),
+         f"{field}.completed": False, f"{field}.expires_at": {"$gt": now}},
+        {"$set": {evidence_field: evidence, f"{evidence_field}_at": now, f"{field}.completed": True}},
     )
-
-    if not updated.matched_count:
-        raise HTTPException(409, "This photo stage is no longer open.")
-
-    await sessions.update_one(
-        {"token": token},
-        {
-            "$set": {
-                "status": "completed",
-                "photo_url": evidence["photo_url"],
-                "photo_urls": evidence["photo_urls"],
-                "notes": evidence["notes"],
-            }
-        },
-    )
-    return {"message": "Condition photo uploaded successfully!", "evidence": evidence}
-
+    if result.matched_count == 0:
+        raise HTTPException(409, "The upload session or rental changed. Generate a new QR code if needed.")
+    response.headers["Cache-Control"] = "no-store"
+    return {"message": "Condition photo uploaded successfully!"}
