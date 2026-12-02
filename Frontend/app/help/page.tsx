@@ -54,7 +54,7 @@ const FAQS: FAQItem[] = [
         category: "ToolDrop Rentals",
         question: "How does ToolDrop tool pickup and return verification work?",
         answer:
-            "Both the tool owner and borrower confirm physical pickup and physical return in My Tools and My Rentals. Each step includes a Condition Report where you can upload photos—including via phone QR scan—to document the tool's condition before and after the rental.",
+            "Both the tool owner and borrower confirm physical pickup and physical return in Tool Inventory and My Rentals. Each step includes a Condition Report where you can upload photos—including via phone QR scan—to document the tool's condition before and after the rental.",
     },
     {
         category: "ToolDrop Rentals",

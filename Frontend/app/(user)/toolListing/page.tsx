@@ -115,7 +115,7 @@ export default function ToolListingPage() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || "Unable to create listing.");
       const listingId = data.listing?.id;
-      if (!listingId) throw new Error("Listing created, but no listing ID was returned. Set the instructions in My Tools.");
+      if (!listingId) throw new Error("Listing created, but no listing ID was returned. Set the instructions in Tool Inventory.");
       // Mark published before the private-details request: a failed second request must not create duplicate listings.
       setSubmitted(true);
       try {
@@ -136,7 +136,7 @@ export default function ToolListingPage() {
           }, { merge: true });
         }
       } catch (e) {
-        setWarning(`Your tool listing was published, but pickup details need attention: ${e instanceof Error ? e.message : "Unable to save details"}. Open My Tools to finish setup.`);
+        setWarning(`Your tool listing was published, but pickup details need attention: ${e instanceof Error ? e.message : "Unable to save details"}. Open Tool Inventory to finish setup.`);
       }
     } catch (e) {
       setErrorMsg(e instanceof Error ? e.message : "Unable to publish listing.");
@@ -154,7 +154,7 @@ export default function ToolListingPage() {
       </div>
       {!profileComplete && <section className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-5 text-amber-900"><h2 className="font-bold">Complete your profile first</h2><p className="mt-2 text-sm">Your name, city, state, and ZIP code are needed to list a tool.</p><Link href="/account" className="mt-3 inline-block font-semibold underline">Open Account Settings</Link></section>}
       {profileComplete && <section className="mt-6 flex items-center justify-between rounded-xl border bg-white p-4 text-sm"><span>Listing as <strong>{sellerName}</strong></span><Link href="/account" className="font-semibold text-blue-700">Edit Profile</Link></section>}
-      {submitted && <section role="status" className="mt-6 rounded-xl border border-green-200 bg-green-50 p-4 text-green-800"><div className="flex items-center gap-2 font-semibold"><CheckCircle2 size={19}/> Listing published successfully!</div><Link href="/myTools" className="mt-2 inline-block text-sm font-semibold underline">Manage your tool in My Tools</Link></section>}
+      {submitted && <section role="status" className="mt-6 rounded-xl border border-green-200 bg-green-50 p-4 text-green-800"><div className="flex items-center gap-2 font-semibold"><CheckCircle2 size={19}/> Listing published successfully!</div><Link href="/myTools" className="mt-2 inline-block text-sm font-semibold underline">Manage your tool in Tool Inventory</Link></section>}
       {warning && <section role="alert" className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">{warning}</section>}
       {errorMsg && <section role="alert" className="mt-6 rounded-xl border border-red-200 bg-red-50 p-4 text-red-700">{errorMsg}</section>}
       <form onSubmit={submit} className={`mt-8 grid gap-8 xl:grid-cols-[1fr_360px] ${!profileComplete ? "pointer-events-none opacity-50" : ""}`}>

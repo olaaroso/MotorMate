@@ -207,7 +207,7 @@ export default function ToolAnalyticsPage() {
           <p className="mt-2 text-sm text-gray-500">Rental history, booking value, and performance across your tools.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link href="/myTools" className="rounded-xl border bg-white px-4 py-2.5 text-sm font-semibold text-[#001F3F] hover:bg-gray-50">My Tools</Link>
+          <Link href="/myTools" className="rounded-xl border bg-white px-4 py-2.5 text-sm font-semibold text-[#001F3F] hover:bg-gray-50">Tool Inventory</Link>
           <button onClick={() => setRefreshKey((n) => n + 1)} disabled={loading} className="inline-flex items-center gap-2 rounded-xl border bg-white px-4 py-2.5 text-sm font-semibold text-[#001F3F] hover:bg-gray-50 disabled:opacity-50"><RefreshCw size={16} /> Refresh</button>
         </div>
       </div>

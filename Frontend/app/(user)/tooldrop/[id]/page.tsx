@@ -894,7 +894,7 @@ export default function ToolDetailsPage() {
                     href="/myTools"
                     className="mt-3 inline-block text-sm font-semibold text-blue-700 hover:underline"
                   >
-                    Manage My Tools
+                    Manage Tool Inventory
                   </Link>
                 </div>
               )}

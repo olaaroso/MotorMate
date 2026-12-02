@@ -384,7 +384,7 @@ export default function AccountSettingsPage() {
               <Truck size={21} /> ToolDrop Pickup & Drop-off Defaults
             </h2>
             <p className="mt-3 text-sm text-gray-600">
-              Used to automatically fill new listings. Each tool can have its own custom instructions in My Tools. Your exact street address is never shown on public ToolDrop pages.
+              Used to automatically fill new listings. Each tool can have its own custom instructions in your Tool Inventory. Your exact street address is never shown on public ToolDrop pages.
             </p>
             <div className="mt-5 space-y-5">
               <label className="block text-sm font-semibold text-gray-700">

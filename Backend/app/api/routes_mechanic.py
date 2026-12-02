@@ -22,6 +22,13 @@ from app.services.service_estimates import (
 
 router = APIRouter(prefix="/api/mechanics", tags=["Mechanic Matching"])
 
+SOCIAL_LINK_FIELDS = (
+    ("website_url", "Website URL"),
+    ("instagram_url", "Instagram URL"),
+    ("facebook_url", "Facebook URL"),
+    ("x_url", "X (Twitter) URL"),
+)
+
 
 def get_mechanics_collection():
     if db_instance.db is None:
@@ -66,6 +73,30 @@ def validate_zip_code(zip_code: Optional[str]) -> Optional[str]:
     if not re.fullmatch(r"\d{5}", normalized):
         raise HTTPException(status_code=400, detail="ZIP code must contain exactly 5 digits.")
     return normalized
+
+
+def normalize_optional_url(raw_url: Optional[str], label: str) -> Optional[str]:
+    if raw_url is None:
+        return None
+
+    cleaned = raw_url.strip()
+    if not cleaned:
+        return None
+
+    if not re.match(r"^https?://", cleaned, flags=re.IGNORECASE):
+        cleaned = f"https://{cleaned}"
+
+    if len(cleaned) > 300 or not re.match(
+            r"^https?://[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(/[^\s]*)?$",
+            cleaned,
+            flags=re.IGNORECASE,
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Enter a valid {label} (for example, https://example.com).",
+        )
+
+    return cleaned
 
 
 def service_filter(service: str) -> dict:
@@ -113,6 +144,16 @@ async def register_mechanic(mechanic: MechanicProfile):
         if service and service.strip()
     ]
 
+    unset_fields: dict[str, str] = {"rating": ""}
+
+    for field_name, label in SOCIAL_LINK_FIELDS:
+        normalized_url = normalize_optional_url(getattr(mechanic, field_name, None), label)
+        if normalized_url:
+            mechanic_dict[field_name] = normalized_url
+        else:
+            mechanic_dict.pop(field_name, None)
+            unset_fields[field_name] = ""
+
     if mechanic.service_estimates is not None:
         mechanic_dict["service_estimates"] = normalize_service_estimates(
             mechanic_dict["services_offered"],
@@ -141,7 +182,6 @@ async def register_mechanic(mechanic: MechanicProfile):
                 location = None
 
         update: dict = {"$set": mechanic_dict}
-        unset_fields: dict[str, str] = {"rating": ""}
 
         if location:
             update["$set"]["location"] = {
@@ -183,9 +223,9 @@ async def register_mechanic(mechanic: MechanicProfile):
 
 @router.get("")
 async def browse_mechanics(
-    zip_code: Optional[str] = None,
-    service: Optional[str] = None,
-    exclude_owner_id: Optional[str] = None,
+        zip_code: Optional[str] = None,
+        service: Optional[str] = None,
+        exclude_owner_id: Optional[str] = None,
 ):
     """Public mechanic discovery for the car-owner Find Mechanics page."""
     mechanics_collection = get_mechanics_collection()
@@ -234,9 +274,9 @@ async def list_available_services():
 
 @router.get("/search")
 async def search_mechanics(
-    zip_code: str = Query(..., description="User's 5-digit zip code"),
-    service_needed: str = Query(..., description="The part or service predicted by the ML model"),
-    _: dict = Depends(require_role("mechanic", "consumer")),
+        zip_code: str = Query(..., description="User's 5-digit zip code"),
+        service_needed: str = Query(..., description="The part or service predicted by the ML model"),
+        _: dict = Depends(require_role("mechanic", "consumer")),
 ):
     """Find mechanics in a ZIP code offering a requested service."""
     normalized_zip = validate_zip_code(zip_code)
@@ -283,13 +323,13 @@ async def search_mechanics(
 
 @router.get("/{owner_id}/appointment-windows")
 async def get_appointment_windows(
-    owner_id: str,
-    appointment_date: date = Query(..., alias="date", description="Appointment date, YYYY-MM-DD"),
-    service: Optional[str] = Query(
-        default=None,
-        max_length=100,
-        description="Service being booked; its estimated duration sets each window's length.",
-    ),
+        owner_id: str,
+        appointment_date: date = Query(..., alias="date", description="Appointment date, YYYY-MM-DD"),
+        service: Optional[str] = Query(
+            default=None,
+            max_length=100,
+            description="Service being booked; its estimated duration sets each window's length.",
+        ),
 ):
     """
     Generate appointment windows from operating hours.

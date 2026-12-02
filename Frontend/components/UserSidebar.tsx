@@ -47,8 +47,8 @@ const links = [
     icon: Hammer,
   },
   {
-    name: "My Tools",
-    href: "/myTools",
+    name: "Tool Inventory",
+    href: "/tools",
     icon: Package,
   },
   {
