@@ -117,7 +117,7 @@ export default function QRHandoffButton({
                             <h3 className="text-lg font-bold">Scan with Your Phone</h3>
                         </div>
                         <p className="mt-1 text-sm text-slate-500">
-                            Point your phone camera at this QR code to snap and upload the condition photo.
+                            Point your phone camera at this QR code to capture and upload all required condition photos.
                         </p>
 
                         <div className="mt-5 flex flex-col items-center justify-center rounded-xl border border-slate-200 bg-slate-50 p-6">
@@ -140,7 +140,7 @@ export default function QRHandoffButton({
                             ) : completed ? (
                                 <div className="flex h-44 flex-col items-center justify-center text-emerald-600">
                                     <CheckCircle2 size={42} />
-                                    <p className="mt-2 text-sm font-semibold">Photo received! Updating report...</p>
+                                    <p className="mt-2 text-sm font-semibold">Photos received! Updating checklist...</p>
                                 </div>
                             ) : (
                                 token && (
@@ -150,7 +150,7 @@ export default function QRHandoffButton({
                                         </div>
                                         <p className="mt-3 flex items-center gap-1.5 text-xs font-medium text-slate-500">
                                             <Loader2 size={13} className="animate-spin text-blue-600" />
-                                            Waiting for photo from your phone...
+                                            Waiting for photos from your phone...
                                         </p>
                                     </>
                                 )

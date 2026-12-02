@@ -50,10 +50,13 @@ export default function MobileHandoffUploadPage() {
         tool_name: string;
         stage: string;
         status: string;
+        photo_requirements?: {title:string;instructions:string}[];
     } | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
-    const [previewUrl, setPreviewUrl] = useState("");
+    const [previews, setPreviews] = useState<Record<number,string>>({});
+    const requirements = session?.photo_requirements?.length ? session.photo_requirements : [{title:"Condition photo",instructions:""}];
+    const ready = requirements.every((_,i)=>Boolean(previews[i]));
     const [notes, setNotes] = useState("");
     const [submitting, setSubmitting] = useState(false);
     const [done, setDone] = useState(false);
@@ -71,13 +74,13 @@ export default function MobileHandoffUploadPage() {
             .finally(() => setLoading(false));
     }, [token]);
 
-    const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const handleFileChange = async (event: ChangeEvent<HTMLInputElement>, index:number) => {
         const file = event.target.files?.[0];
         if (!file) return;
         setError("");
         try {
             const compressed = await compressImageToDataUrl(file);
-            setPreviewUrl(compressed);
+            setPreviews(old=>({...old,[index]:compressed}));
         } catch {
             setError("Could not process that photo. Please try another.");
         }
@@ -85,17 +88,25 @@ export default function MobileHandoffUploadPage() {
 
     const handleSubmit = async (event: FormEvent) => {
         event.preventDefault();
-        if (!previewUrl || !token || submitting) return;
+        if (!ready || !token || submitting) return;
 
         setSubmitting(true);
         setError("");
 
         try {
+            const cloud = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
+            const preset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET;
+            if (!cloud || !preset) throw new Error("Cloudinary upload is not configured.");
+            const photo_urls = await Promise.all(requirements.map(async (_,i)=>{
+                const form = new FormData(); form.append("file",previews[i]); form.append("upload_preset",preset);
+                const response = await fetch(`https://api.cloudinary.com/v1_1/${cloud}/image/upload`,{method:"POST",body:form});
+                const data = await response.json(); if (!response.ok || !data.secure_url) throw new Error("Photo upload failed."); return data.secure_url as string;
+            }));
             const res = await fetch(`${getApiBase()}/api/diy/qr-session/${token}/complete`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                    photo_url: previewUrl,
+                    photo_urls,
                     condition_notes: notes.trim() || undefined,
                 }),
             });
@@ -139,10 +150,10 @@ export default function MobileHandoffUploadPage() {
                     <div className="mt-5 rounded-xl bg-red-50 p-4 text-sm text-red-700">{error}</div>
                 ) : (
                     <form onSubmit={(e) => void handleSubmit(e)} className="mt-5 space-y-4">
-                        <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-blue-200 bg-blue-50/40 p-6 text-center transition hover:bg-blue-50">
-                            {previewUrl ? (
+                        {requirements.map((requirement,index)=><div key={index}><p className="font-semibold">{requirement.title}</p><p className="text-sm">{requirement.instructions}</p><label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-blue-200 bg-blue-50/40 p-6 text-center transition hover:bg-blue-50">
+                            {previews[index] ? (
                                 <img
-                                    src={previewUrl}
+                                    src={previews[index]}
                                     alt="Condition preview"
                                     className="max-h-56 rounded-lg object-contain"
                                 />
@@ -161,10 +172,10 @@ export default function MobileHandoffUploadPage() {
                                 type="file"
                                 accept="image/*"
                                 capture="environment"
-                                onChange={(e) => void handleFileChange(e)}
+                                onChange={(e) => void handleFileChange(e,index)}
                                 className="hidden"
                             />
-                        </label>
+                        </label></div>)}
 
                         <div>
                             <label className="block text-xs font-semibold text-slate-700">
@@ -183,7 +194,7 @@ export default function MobileHandoffUploadPage() {
 
                         <button
                             type="submit"
-                            disabled={!previewUrl || submitting}
+                            disabled={!ready || submitting}
                             className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#001F3F] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#003366] disabled:opacity-50"
                         >
                             {submitting ? (

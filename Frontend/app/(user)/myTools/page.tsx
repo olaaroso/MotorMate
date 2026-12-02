@@ -1,4 +1,5 @@
 "use client";
+import PhotoRequirementsEditor, { type PhotoRequirement } from "@/components/PhotoRequirementsEditor";
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -35,6 +36,7 @@ import RentalConditionReport from "../../../components/RentalConditionReport";
 import RentalMessages from "@/components/RentalMessages";
 
 type ToolListing = {
+  photo_requirements?: PhotoRequirement[];
   id: string;
   owner_id: string;
   seller_name: string;
@@ -54,6 +56,7 @@ type ToolListing = {
 };
 
 type RentalRequest = {
+  photo_requirements?: PhotoRequirement[]; late_fee?: number; late_days?: number; cancellation_reason?: string;
   id: string;
   listing_id: string;
   owner_id: string;
@@ -730,6 +733,7 @@ export default function MyToolsPage() {
               specifications:
                   editingTool.specifications || "",
               photo_urls: editingTool.photo_urls || [],
+              photo_requirements: editingTool.photo_requirements || [],
             }),
           }
       );
@@ -924,7 +928,7 @@ export default function MyToolsPage() {
 
     const isCurrentlyRented =
         Boolean(currentRental);
-    const overdue = Boolean(currentRental && ["active", "return_pending"].includes(currentRental.status) && currentRental.end_date < today);
+    const overdue = Boolean(currentRental && ["active", "pickup_pending"].includes(currentRental.status) && currentRental.end_date < today);
     const rentalBadge = currentRental ? rentalStatusStyles(currentRental.status, overdue) : null;
     const RentalStatusIcon = rentalBadge?.icon;
 
@@ -1225,7 +1229,7 @@ export default function MyToolsPage() {
 
         {/* PICKUP AND RETURN HANDOFFS */}
         {!rentalRequestsLoading && rentalRequests.some((r) =>
-            r.status === "pickup_pending" || r.status === "return_pending" ||
+            r.status === "pickup_pending" || r.status === "return_pending" || r.status === "active" ||
             (r.status === "approved" && r.start_date <= today && r.end_date >= today)
         ) && (
             <section className="mt-6 rounded-2xl border bg-white p-5 shadow-sm">
@@ -1233,7 +1237,7 @@ export default function MyToolsPage() {
               <p className="mt-1 text-sm text-gray-500">Only confirm actions you have physically completed. Pickup: hand the tool to the borrower. Drop-off: inspect and accept the returned tool.</p>
               <div className="mt-4 space-y-3">
                 {rentalRequests.filter((r) =>
-                    r.status === "pickup_pending" || r.status === "return_pending" ||
+                    r.status === "pickup_pending" || r.status === "return_pending" || r.status === "active" ||
                     (r.status === "approved" && r.start_date <= today && r.end_date >= today)
                 ).map((r) => (
                     <div key={r.id} className="rounded-xl border p-4">
@@ -2042,6 +2046,7 @@ export default function MyToolsPage() {
                   </div>
                 </div>
 
+                <PhotoRequirementsEditor value={editingTool.photo_requirements || []} onChange={v=>setEditingTool({...editingTool,photo_requirements:v})}/>
                 <OwnerHandoffEditor key={editingTool.id} listingId={editingTool.id} />
                 <div className="mt-6 flex justify-end gap-3">
                   <button
