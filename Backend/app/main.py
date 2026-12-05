@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 
 from app.api import (
     routes_auth,
+    routes_community,
     routes_diy,
     routes_location,
     routes_mechanic,
@@ -98,6 +99,7 @@ app.include_router(routes_notifications.router,
 app.include_router(routes_service_requests.router)
 app.include_router(routes_service_request_messages.router)
 app.include_router(routes_rental_messages.router)
+app.include_router(routes_community.router)
 
 
 @app.get("/")

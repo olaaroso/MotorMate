@@ -8,6 +8,7 @@ from firebase_admin import auth, firestore
 
 from app.core.database import db_instance
 from app.core.firebase_auth import _firebase_app
+from app.services.community import remove_account_community_data
 from app.services.mechanic_reviews import remove_account_reviews
 
 logger = logging.getLogger("vehicle_api")
@@ -42,6 +43,7 @@ async def process_deletion(database, uid):
         await database["tool_handoff_details"].delete_many({"listing_id": str(listing["_id"])})
     await database["tool_listings"].delete_many({"owner_id": uid})
     await remove_account_reviews(database, uid)
+    await remove_account_community_data(database, uid)
     await database["mechanics"].delete_many({"$or": [
         {"owner_id": uid}, {"owner_id": {"$in": [None, ""]}, "uid": uid},
     ]})
