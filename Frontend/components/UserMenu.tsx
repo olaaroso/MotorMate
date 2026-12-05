@@ -9,6 +9,7 @@ import {
   Car,
   ChevronDown,
   CircleHelp,
+  CreditCard,
   Hammer,
   LogOut,
   MessageSquare,
@@ -143,9 +144,7 @@ export default function UserMenu() {
 
           <ChevronDown
               size={14}
-              className={`text-white/60 transition ${
-                  open ? "rotate-180" : ""
-              }`}
+              className={`text-white/60 transition ${open ? "rotate-180" : ""}`}
           />
         </button>
 
@@ -176,6 +175,7 @@ export default function UserMenu() {
                 <MenuLink href="/garage" icon={Car} label="My Garage" onClick={() => setOpen(false)} />
                 <MenuLink href="/tooldrop" icon={Hammer} label="ToolDrop" onClick={() => setOpen(false)} />
                 <MenuLink href="/rentals" icon={CalendarDays} label="My Rentals" onClick={() => setOpen(false)} />
+                <MenuLink href="/payments" icon={CreditCard} label="Payment & Receipts" onClick={() => setOpen(false)} />
               </div>
 
               <div className="border-t border-slate-100 py-2">

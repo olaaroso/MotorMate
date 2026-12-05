@@ -1,8 +1,5 @@
-"""Borrower-requested ToolDrop rental extensions with owner approval.
-
-Mount this router in app/main.py. Approved bookings are exclusive and cannot
-be displaced by an extension. Only the currently active borrower can request.
-"""
+"""Borrower-requested ToolDrop rental extensions with owner approval and simulated checkout."""
+import secrets
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
@@ -22,6 +19,7 @@ WINDOW_DAYS = 60
 class ExtensionRequest(BaseModel):
     renter_id: str
     requested_end_date: date
+    authorization_acknowledged: bool = True
 
 
 class ExtensionDecision(BaseModel):
@@ -65,15 +63,14 @@ async def _notify(user_id: str, title: str, message: str):
             "created_at": datetime.now(timezone.utc).isoformat(),
         })
     except Exception:
-        # A notification outage must not revert the saved request or decision.
         pass
 
 
 @router.get("/rental-requests/{request_id}/extension-availability")
 async def extension_availability(
-    request_id: str,
-    renter_id: str,
-    current_user: dict = Depends(require_firebase_user),
+        request_id: str,
+        renter_id: str,
+        current_user: dict = Depends(require_firebase_user),
 ):
     renter_id = require_matching_uid(renter_id, current_user)
     rental = await _rental(request_id)
@@ -84,7 +81,6 @@ async def extension_availability(
     current_end = date.fromisoformat(str(rental["end_date"]))
     first_day = current_end + timedelta(days=1)
     horizon = max(first_day, min(current_end + timedelta(days=WINDOW_DAYS), date.today() + timedelta(days=WINDOW_DAYS)))
-    # Find the earliest future confirmed booking, excluding this rental.
     cursor = get_rental_requests_collection().find({
         "_id": {"$ne": rental["_id"]},
         "listing_id": str(rental.get("listing_id", "")),
@@ -110,6 +106,8 @@ async def extension_availability(
         "next_booking_start": next_booking.get("start_date") if next_booking else None,
         "can_extend": can_extend,
         "daily_rate": float(rental.get("daily_rate", 0)),
+        "card_last4": rental.get("card_last4") or "4242",
+        "card_brand": rental.get("card_brand") or "Card",
         "pending_request": extension if extension.get("status") == "pending" else None,
         "message": ("Sorry, an extension is unavailable. This tool has already been booked "
                     "for the day after your return date." if not can_extend else
@@ -119,9 +117,9 @@ async def extension_availability(
 
 @router.post("/rental-requests/{request_id}/extension")
 async def request_extension(
-    request_id: str,
-    payload: ExtensionRequest,
-    current_user: dict = Depends(require_firebase_user),
+        request_id: str,
+        payload: ExtensionRequest,
+        current_user: dict = Depends(require_firebase_user),
 ):
     require_matching_uid(payload.renter_id, current_user)
     rental = await _rental(request_id)
@@ -135,29 +133,44 @@ async def request_extension(
     new_end = payload.requested_end_date
     if new_end <= old_end or new_end <= date.today():
         raise HTTPException(400, "Select a future return date later than the current return date.")
-    if (new_end - old_end).days > WINDOW_DAYS:
+    extra_days = (new_end - old_end).days
+    if extra_days > WINDOW_DAYS:
         raise HTTPException(400, "Request at most 60 additional days per extension.")
     if await _conflict(rental, new_end.isoformat()):
         raise HTTPException(409, "Sorry, the requested extension overlaps an already approved booking.")
+
+    daily_rate = float(rental.get("daily_rate", 0))
+    additional_cost = round(daily_rate * extra_days, 2)
     now = datetime.now(timezone.utc).isoformat()
-    extension = {"status": "pending", "original_end_date": old_end.isoformat(),
-                 "requested_end_date": new_end.isoformat(), "requested_at": now}
+    extension = {
+        "status": "pending",
+        "original_end_date": old_end.isoformat(),
+        "requested_end_date": new_end.isoformat(),
+        "additional_days": extra_days,
+        "additional_cost": additional_cost,
+        "authorization_ref": f"EXT-{secrets.token_hex(4).upper()}",
+        "payment_status": "hold_placed",
+        "requested_at": now,
+    }
     result = await get_rental_requests_collection().update_one({
         "_id": rental["_id"], "renter_id": payload.renter_id.strip(), "status": "active",
         "end_date": old_end.isoformat(), "extension_request.status": {"$ne": "pending"},
     }, {"$set": {"extension_request": extension}})
     if not result.modified_count:
         raise HTTPException(409, "Rental changed. Refresh and try again.")
-    await _notify(str(rental.get("owner_id", "")), "Rental Extension Requested",
-                  f"{rental.get('renter_name', 'A borrower')} requested to keep {rental.get('tool_name','your tool')} until {new_end.isoformat()}.")
+    await _notify(
+        str(rental.get("owner_id", "")),
+        "Rental Extension Requested",
+        f"{rental.get('renter_name', 'A borrower')} requested to keep {rental.get('tool_name', 'your tool')} until {new_end.isoformat()} (+${additional_cost:.2f} authorized).",
+    )
     return {"message": "Extension request sent to the tool owner.", "extension_request": extension}
 
 
 @router.patch("/rental-requests/{request_id}/extension/decision")
 async def decide_extension(
-    request_id: str,
-    payload: ExtensionDecision,
-    current_user: dict = Depends(require_firebase_user),
+        request_id: str,
+        payload: ExtensionDecision,
+        current_user: dict = Depends(require_firebase_user),
 ):
     require_matching_uid(payload.owner_id, current_user)
     rental = await _rental(request_id)
@@ -176,20 +189,27 @@ async def decide_extension(
         if await _conflict(rental, new_end.isoformat()):
             raise HTTPException(409, "Cannot approve: another rental is already booked for those dates.")
     now = datetime.now(timezone.utc).isoformat()
-    updates = {"extension_request.status": "approved" if payload.approve else "declined",
-               "extension_request.decided_at": now}
+    updates: dict = {
+        "extension_request.status": "approved" if payload.approve else "declined",
+        "extension_request.payment_status": "captured" if payload.approve else "hold_voided",
+        "extension_request.decided_at": now,
+    }
     if payload.approve:
         updates["end_date"] = new_end.isoformat()
         extra_days = (new_end - old_end).days
         daily_rate = rental.get("daily_rate")
         if daily_rate is not None:
             extra_cost = round(float(daily_rate) * extra_days, 2)
+            prev_ext_charges = float(rental.get("extension_charges") or 0)
+            updates["extension_charges"] = round(prev_ext_charges + extra_cost, 2)
             updates["rental_price"] = round(float(rental.get("rental_price", 0)) + extra_cost, 2)
             if rental.get("total_with_deposit") is not None:
                 updates["total_with_deposit"] = round(float(rental["total_with_deposit"]) + extra_cost, 2)
+            if rental.get("authorized_total") is not None:
+                updates["authorized_total"] = round(float(rental["authorized_total"]) + extra_cost, 2)
             if rental.get("rental_days") is not None:
                 updates["rental_days"] = int(rental["rental_days"]) + extra_days
-    # CAS prevents stale owner decisions and duplicated approvals.
+
     updated = await get_rental_requests_collection().find_one_and_update({
         "_id": rental["_id"], "owner_id": payload.owner_id.strip(), "status": "active",
         "end_date": old_end.isoformat(), "extension_request.status": "pending",
@@ -197,9 +217,13 @@ async def decide_extension(
     }, {"$set": updates}, return_document=True)
     if not updated:
         raise HTTPException(409, "Rental or extension changed. Refresh and retry.")
-    await _notify(str(rental.get("renter_id", "")),
-                  "Rental Extension Approved" if payload.approve else "Rental Extension Declined",
-                  (f"Your return date for {rental.get('tool_name','the tool')} is now {new_end.isoformat()}." if payload.approve
-                   else f"Your extension request for {rental.get('tool_name','the tool')} was declined."))
-    return {"message": "Extension approved." if payload.approve else "Extension declined.",
-            "request": serialize_mongo_document(updated)}
+    await _notify(
+        str(rental.get("renter_id", "")),
+        "Rental Extension Approved" if payload.approve else "Rental Extension Declined",
+        (f"Your return date for {rental.get('tool_name', 'the tool')} is now {new_end.isoformat()}." if payload.approve
+         else f"Your extension request for {rental.get('tool_name', 'the tool')} was declined and the extra hold was voided."),
+    )
+    return {
+        "message": "Extension approved." if payload.approve else "Extension declined.",
+        "request": serialize_mongo_document(updated),
+    }
