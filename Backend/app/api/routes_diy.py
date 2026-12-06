@@ -472,54 +472,26 @@ async def normalize_legacy_listing_availability(
 
 
 @router.get("/listings")
-
 async def list_listings(
-
-    sort_by: str = "distance",
-
-    order: str = "asc",
-
-    category: Optional[str] = None,
-
-    search: Optional[str] = None,
-
-    exclude_owner_id: Optional[str] = None,
+        sort_by: str = "distance",
+        order: str = "asc",
+        category: Optional[str] = None,
+        search: Optional[str] = None,
+        location: Optional[str] = None,
+        exclude_owner_id: Optional[str] = None,
 ):
-
     tools_collection = get_tools_collection()
 
-
-
     try:
-
-        await normalize_legacy_listing_availability(
-            tools_collection
-        )
+        await normalize_legacy_listing_availability(tools_collection)
 
         if await tools_collection.count_documents({}) == 0:
-
             await tools_collection.insert_many(
-
-                [
-
-                    dict(tool)
-
-                    for tool in DEFAULT_SEED_LISTINGS
-
-                ]
-
+                [dict(tool) for tool in DEFAULT_SEED_LISTINGS]
             )
 
-
-
-        # Public ToolDrop should only display tools
-
-        # that are currently available to rent.
-
-        filter_query = {
-
+        filter_query: dict = {
             "availability": "available",
-
         }
 
         if exclude_owner_id:
@@ -528,28 +500,36 @@ async def list_listings(
             }
 
         if category and category.lower() != "all":
-
             filter_query["category"] = {
-
-                "$regex": f"^{category}$",
-
+                "$regex": f"^{re.escape(category.strip())}$",
                 "$options": "i",
-
             }
 
+        and_clauses = []
 
+        if search and search.strip():
+            escaped_search = re.escape(search.strip())
+            and_clauses.append({
+                "$or": [
+                    {"item_name": {"$regex": escaped_search, "$options": "i"}},
+                    {"description": {"$regex": escaped_search, "$options": "i"}},
+                    {"specifications": {"$regex": escaped_search, "$options": "i"}},
+                    {"category": {"$regex": escaped_search, "$options": "i"}},
+                ]
+            })
 
-        if search:
+        if location and location.strip():
+            loc_parts = [p.strip() for p in location.split(",") if p.strip()]
+            loc_conditions = []
+            for part in loc_parts:
+                escaped_part = re.escape(part)
+                loc_conditions.append({"location": {"$regex": escaped_part, "$options": "i"}})
+                loc_conditions.append({"zip_code": {"$regex": escaped_part, "$options": "i"}})
+            if loc_conditions:
+                and_clauses.append({"$or": loc_conditions})
 
-            filter_query["item_name"] = {
-
-                "$regex": search,
-
-                "$options": "i",
-
-            }
-
-
+        if and_clauses:
+            filter_query["$and"] = and_clauses
 
         sort_key = sort_by.lower()
 
@@ -567,21 +547,9 @@ async def list_listings(
 
         cursor = tools_collection.find(filter_query).sort(field, sort_direction)
 
-
-
         results = []
-
-
-
         async for tool in cursor:
-
-            results.append(
-
-                serialize_public_listing(tool)
-
-            )
-
-
+            results.append(serialize_public_listing(tool))
 
         stats = await tool_review_stats([tool["id"] for tool in results])
         for tool in results:
@@ -590,33 +558,16 @@ async def list_listings(
             results.sort(key=lambda tool: tool["rating"], reverse=sort_direction == -1)
 
         return {
-
             "results": results,
-
         }
 
-
-
     except HTTPException:
-
         raise
 
-
-
     except Exception as exc:
-
         raise HTTPException(
-
             status_code=500,
-
-            detail=(
-
-                "Failed to retrieve listings: "
-
-                f"{str(exc)}"
-
-            ),
-
+            detail=f"Failed to retrieve listings: {str(exc)}",
         )
 
 

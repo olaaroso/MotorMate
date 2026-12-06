@@ -68,7 +68,7 @@ def get_destination(document: dict) -> str:
     message = document.get("message", "")
 
     # Notifications received by tool owners
-    if title == "New Rental Request!":
+    if title in ("New Rental Request!", "Rental Extension Requested"):
         return "/myTools"
 
     if title == "Rental Cancelled" and message.startswith(
