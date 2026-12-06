@@ -43,7 +43,7 @@ export default function OwnerRentalExtensionControls({ rental, onUpdated }: Prop
       <p className="flex items-center gap-2 text-sm font-bold text-amber-900"><CalendarClock size={17}/> Extension Request</p>
       <p className="mt-1 text-sm text-slate-700">{rental.renter_name} wants to extend <strong>{rental.tool_name}</strong> from <strong>{rental.end_date}</strong> to <strong>{request.requested_end_date}</strong>.</p>
       <p className="mt-2 text-sm font-semibold text-amber-900">{extraDays} additional {extraDays === 1 ? "day" : "days"}{extraCharge === null ? "" : ` · ${extraCharge.toLocaleString(undefined, { style: "currency", currency: "USD" })} added to the recorded rental total`}</p>
-      <p className="mt-1 text-xs text-slate-600">Approval rechecks confirmed bookings. If another renter booked these dates, approval is blocked. MotorMate records added rental charges but does not automatically process payment.</p>
+      <p className="mt-1 text-xs text-slate-600">Borrower payment hold is authorized. Approving rechecks confirmed bookings and captures the additional extension charge.</p>
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" disabled={working} onClick={() => void decide(true)} className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{working ? <Loader2 size={15} className="animate-spin"/> : <CheckCircle2 size={15}/>} Approve</button>
         <button type="button" disabled={working} onClick={() => void decide(false)} className="inline-flex items-center gap-2 rounded-lg border border-red-200 bg-white px-4 py-2 text-sm font-semibold text-red-700 disabled:opacity-50"><XCircle size={15}/> Decline</button>
