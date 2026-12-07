@@ -4,10 +4,13 @@ import type { CommunityComment } from "@/lib/community";
 
 type CommentListProps = {
   comments: CommunityComment[];
+  solution: CommunityComment | null;
   total: number;
   loading: boolean;
   error: string;
   loadingMore: boolean;
+  canMarkSolution: boolean;
+  onSetSolution: (commentId: string | null) => Promise<void>;
   onRetry: () => void;
   onLoadMore: () => void;
   onUpdated: (comment: CommunityComment) => void;
@@ -16,10 +19,13 @@ type CommentListProps = {
 
 export default function CommentList({
   comments,
+  solution,
   total,
   loading,
   error,
   loadingMore,
+  canMarkSolution,
+  onSetSolution,
   onRetry,
   onLoadMore,
   onUpdated,
@@ -34,9 +40,9 @@ export default function CommentList({
     );
   }
 
-  if (error && comments.length === 0) {
+  if (error && comments.length === 0 && !solution) {
     return (
-      <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+      <div role="alert" className="my-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
         {error}
         <button type="button" onClick={onRetry} className="ml-2 font-semibold underline">
           Retry
@@ -45,7 +51,7 @@ export default function CommentList({
     );
   }
 
-  if (comments.length === 0) {
+  if (comments.length === 0 && !solution) {
     return (
       <div className="py-10 text-center">
         <MessageSquare size={30} className="mx-auto text-gray-300" />
@@ -55,15 +61,19 @@ export default function CommentList({
     );
   }
 
+  const cardProps = { canMarkSolution, onSetSolution, onUpdated, onDeleted };
+  const others = comments.filter((comment) => comment.id !== solution?.id);
+
   return (
-    <div>
+    <div className="pb-4">
+      {solution && <CommentCard comment={solution} isSolution {...cardProps} />}
       <div className="divide-y divide-slate-100">
-        {comments.map((comment) => (
-          <CommentCard key={comment.id} comment={comment} onUpdated={onUpdated} onDeleted={onDeleted} />
+        {others.map((comment) => (
+          <CommentCard key={comment.id} comment={comment} isSolution={false} {...cardProps} />
         ))}
       </div>
       {error && <p role="alert" className="mt-2 text-sm text-red-600">{error}</p>}
-      {comments.length < total && (
+      {comments.length + (solution && !comments.some((c) => c.id === solution.id) ? 1 : 0) < total && (
         <button
           type="button"
           onClick={onLoadMore}

@@ -1,5 +1,6 @@
 """Community posts, comments and upvotes: validation, public author names, Garage snapshots and serialization."""
 import logging
+import re
 from datetime import datetime, timezone
 from typing import Annotated, Literal, Optional
 
@@ -19,6 +20,14 @@ COMMENTS_COLLECTION = "community_comments"
 VOTES_COLLECTION = "community_votes"
 VOTE_TARGETS = {"post": POSTS_COLLECTION, "comment": COMMENTS_COLLECTION}
 VoteTarget = Literal["post", "comment"]
+FeedStatus = Literal["solved", "unsolved"]
+FeedSort = Literal["new", "top", "oldest"]
+MAX_SEARCH_LENGTH = 100
+FEED_SORTS = {
+    "new": [("created_at", -1), ("_id", -1)],
+    "top": [("vote_count", -1), ("created_at", -1), ("_id", -1)],
+    "oldest": [("created_at", 1), ("_id", 1)],
+}
 FALLBACK_AUTHOR_NAME = "MotorMate Member"
 MAX_FIRST_NAME_LENGTH = 40
 VEHICLE_SNAPSHOT_FIELDS = ("year", "make", "model", "mileage")
@@ -46,6 +55,12 @@ class CommunityPostCreate(BaseModel):
         if contains_private_text(value):
             raise ValueError("Do not include email addresses, phone numbers or VINs in community posts.")
         return value
+
+
+class CommunitySolutionUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    comment_id: Annotated[str, StringConstraints(strict=True)]
 
 
 class CommunityCommentCreate(BaseModel):
@@ -131,20 +146,49 @@ def serialize_post(document: dict, viewer_uid: str, viewer_has_voted: bool = Fal
     post["comment_count"] = post["comment_count"] or 0
     post["solved"] = bool(post["solved"])
     post["is_mine"] = document.get("author_id") == viewer_uid
+    post["can_mark_solution"] = post["is_mine"]
     post["viewer_has_voted"] = viewer_has_voted
     return post
 
 
-def serialize_comment(document: dict, viewer_uid: str, viewer_has_voted: bool = False) -> dict:
+def serialize_comment(
+    document: dict, viewer_uid: str, viewer_has_voted: bool = False, accepted_comment_id: str | None = None,
+) -> dict:
+    comment_id = str(document["_id"])
     return {
-        "id": str(document["_id"]),
+        "id": comment_id,
         "author_name": document.get("author_name") or FALLBACK_AUTHOR_NAME,
         "body": document.get("body", ""),
         "vote_count": document.get("vote_count") or 0,
         "created_at": document.get("created_at"),
         "is_mine": document.get("author_id") == viewer_uid,
+        "is_solution": accepted_comment_id is not None and comment_id == accepted_comment_id,
         "viewer_has_voted": viewer_has_voted,
     }
+
+
+async def clear_accepted_solution(database, post_id: ObjectId, comment_id: str):
+    """Un-solve a post whose accepted comment no longer exists."""
+    await database[POSTS_COLLECTION].update_one(
+        {"_id": post_id, "accepted_comment_id": comment_id},
+        {"$set": {"solved": False, "accepted_comment_id": None}},
+    )
+
+
+def feed_query(category: str | None, status: str | None, search: str | None) -> dict:
+    query: dict = {}
+    if category:
+        query["category"] = category
+    if status == "solved":
+        query["solved"] = True
+    elif status == "unsolved":
+        query["solved"] = {"$ne": True}
+    search = (search or "").strip()
+    if search:
+        # Escaped so user input is matched literally, never as a pattern.
+        pattern = {"$regex": re.escape(search), "$options": "i"}
+        query["$or"] = [{"title": pattern}, {"body": pattern}]
+    return query
 
 
 def vote_id(target_type: str, target_id: str, uid: str) -> str:
@@ -223,6 +267,7 @@ async def remove_account_community_data(database, uid: str):
         await delete_comment_votes(database, [str(comment["_id"])])
         if ObjectId.is_valid(comment.get("post_id")):
             await _decrement(database, POSTS_COLLECTION, ObjectId(comment["post_id"]), "comment_count")
+            await clear_accepted_solution(database, ObjectId(comment["post_id"]), str(comment["_id"]))
     await comments.delete_many({"author_id": uid})
 
     async for vote in votes.find({"user_id": uid}):

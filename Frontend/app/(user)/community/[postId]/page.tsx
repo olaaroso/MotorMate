@@ -16,6 +16,7 @@ import {
   CommunityApiError,
   fetchCommunityPost,
   fetchPostComments,
+  setPostSolution,
   type CommunityComment,
   type CommunityPost,
 } from "@/lib/community";
@@ -48,6 +49,8 @@ export default function CommunityPostPage() {
   const [notFound, setNotFound] = useState(false);
 
   const [comments, setComments] = useState<CommunityComment[]>([]);
+  // The accepted comment as last returned by the server, even if it is not on a loaded page.
+  const [serverSolution, setServerSolution] = useState<CommunityComment | null>(null);
   const [commentTotal, setCommentTotal] = useState(0);
   const [commentsLoading, setCommentsLoading] = useState(true);
   const [commentsError, setCommentsError] = useState("");
@@ -87,6 +90,7 @@ export default function CommunityPostPage() {
       if (session.current !== current) return;
       localCommentIds.current = new Set();
       setComments(page.results);
+      setServerSolution(page.solution);
       setCommentTotal(page.count);
     } catch (error) {
       if (session.current !== current) return;
@@ -101,6 +105,7 @@ export default function CommunityPostPage() {
       session.current += 1;
       setPost(null);
       setComments([]);
+      setServerSolution(null);
       setCommentTotal(0);
       if (!user) {
         setSignedIn(false);
@@ -148,13 +153,31 @@ export default function CommunityPostPage() {
 
   const handleCommentUpdated = useCallback((updated: CommunityComment) => {
     setComments((existing) => existing.map((comment) => (comment.id === updated.id ? updated : comment)));
+    setServerSolution((current) => (current?.id === updated.id ? updated : current));
   }, []);
 
   const handleCommentDeleted = useCallback((commentId: string) => {
     setComments((existing) => existing.filter((comment) => comment.id !== commentId));
+    setServerSolution((current) => (current?.id === commentId ? null : current));
     setCommentTotal((count) => Math.max(0, count - 1));
-    setPost((current) => current && { ...current, comment_count: Math.max(0, current.comment_count - 1) });
+    // The backend un-solves the post when its accepted comment is deleted.
+    setPost((current) => current && {
+      ...current,
+      comment_count: Math.max(0, current.comment_count - 1),
+      ...(current.accepted_comment_id === commentId ? { solved: false, accepted_comment_id: null } : {}),
+    });
   }, []);
+
+  const handleSetSolution = useCallback(async (commentId: string | null) => {
+    const updated = await setPostSolution(postId, commentId);
+    setPost(updated);
+  }, [postId]);
+
+  const acceptedId = post?.accepted_comment_id ?? null;
+  const pinnedSolution = acceptedId
+    ? comments.find((comment) => comment.id === acceptedId)
+      ?? (serverSolution?.id === acceptedId ? serverSolution : null)
+    : null;
 
   if (signedIn === false) {
     return (
@@ -252,6 +275,9 @@ export default function CommunityPostPage() {
         <div className="mt-4 rounded-2xl border border-slate-200 bg-white px-5 sm:px-6">
           <CommentList
             comments={comments}
+            solution={pinnedSolution}
+            canMarkSolution={post.can_mark_solution}
+            onSetSolution={handleSetSolution}
             total={commentTotal}
             loading={commentsLoading}
             error={commentsError}

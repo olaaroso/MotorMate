@@ -7,7 +7,7 @@ from bson import ObjectId
 from app.services import account_deletion
 from app.tests.test_community_posts import VIN, community_api  # noqa: F401  (pytest fixture)
 
-COMMENT_KEYS = {"id", "author_name", "body", "vote_count", "created_at", "is_mine", "viewer_has_voted"}
+COMMENT_KEYS = {"id", "author_name", "body", "vote_count", "created_at", "is_mine", "is_solution", "viewer_has_voted"}
 
 
 async def new_post(create, uid="owner-a"):

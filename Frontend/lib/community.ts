@@ -20,6 +20,35 @@ export const POST_BODY_MAX = 5000;
 export const COMMENT_BODY_MAX = 3000;
 export const COMMUNITY_PAGE_SIZE = 20;
 export const COMMENTS_PAGE_SIZE = 50;
+export const SEARCH_MAX = 100;
+
+export const FEED_STATUS_OPTIONS = [
+  { value: "", label: "All Posts" },
+  { value: "solved", label: "Answered" },
+  { value: "unsolved", label: "Unanswered" },
+] as const;
+
+export const FEED_SORT_OPTIONS = [
+  { value: "new", label: "Newest" },
+  { value: "top", label: "Top" },
+  { value: "oldest", label: "Oldest" },
+] as const;
+
+export type CommunityFeedStatus = (typeof FEED_STATUS_OPTIONS)[number]["value"];
+export type CommunityFeedSort = (typeof FEED_SORT_OPTIONS)[number]["value"];
+
+export type CommunityFeedFilters = {
+  category: CommunityCategory | "";
+  status: CommunityFeedStatus;
+  q: string;
+  sort: CommunityFeedSort;
+};
+
+export const DEFAULT_FEED_FILTERS: CommunityFeedFilters = { category: "", status: "", q: "", sort: "new" };
+
+export function hasActiveFilters(filters: CommunityFeedFilters) {
+  return Boolean(filters.category || filters.status || filters.q.trim());
+}
 
 export function categoryLabel(category: string) {
   return COMMUNITY_CATEGORIES.find((item) => item.value === category)?.label || "General";
@@ -52,6 +81,7 @@ export type CommunityPost = {
   created_at: string;
   updated_at: string;
   is_mine: boolean;
+  can_mark_solution: boolean;
   viewer_has_voted: boolean;
 };
 
@@ -62,6 +92,7 @@ export type CommunityComment = {
   vote_count: number;
   created_at: string;
   is_mine: boolean;
+  is_solution: boolean;
   viewer_has_voted: boolean;
 };
 
@@ -73,7 +104,9 @@ type PagedResponse<T> = {
 };
 
 export type CommunityFeedResponse = PagedResponse<CommunityPost>;
-export type CommunityCommentsResponse = PagedResponse<CommunityComment>;
+export type CommunityCommentsResponse = PagedResponse<CommunityComment> & {
+  solution: CommunityComment | null;
+};
 
 export type CommunityVoteResult = {
   vote_count: number;
@@ -133,8 +166,16 @@ async function communityRequest<T>(path: string, init: RequestInit, fallback: st
   return data as T;
 }
 
-export function fetchCommunityPosts(offset = 0, limit = COMMUNITY_PAGE_SIZE) {
-  const params = new URLSearchParams({ offset: String(offset), limit: String(limit) });
+export function fetchCommunityPosts(
+  offset = 0,
+  filters: CommunityFeedFilters = DEFAULT_FEED_FILTERS,
+  limit = COMMUNITY_PAGE_SIZE,
+) {
+  const params = new URLSearchParams({ offset: String(offset), limit: String(limit), sort: filters.sort });
+  if (filters.category) params.set("category", filters.category);
+  if (filters.status) params.set("status", filters.status);
+  const search = filters.q.trim();
+  if (search) params.set("q", search.slice(0, SEARCH_MAX));
   return communityRequest<CommunityFeedResponse>(`/posts?${params.toString()}`, {}, "Unable to load community posts.");
 }
 
@@ -197,6 +238,21 @@ export function setCommunityVote(target: CommunityVoteTarget, id: string, voted:
     { method: voted ? "PUT" : "DELETE" },
     "Unable to update your vote.",
   );
+}
+
+export async function setPostSolution(postId: string, commentId: string | null) {
+  const data = await communityRequest<{ post: CommunityPost }>(
+    `/posts/${encodeURIComponent(postId)}/solution`,
+    commentId
+      ? {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ comment_id: commentId }),
+      }
+      : { method: "DELETE" },
+    "Unable to update the solution.",
+  );
+  return data.post;
 }
 
 export const setPostVote = (postId: string, voted: boolean) => setCommunityVote("post", postId, voted);

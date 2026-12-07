@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from typing import Optional
 
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -7,15 +8,23 @@ from app.core.database import db_instance
 from app.core.firebase_auth import firebase_uid, require_firebase_user
 from app.services.community import (
     COMMENTS_COLLECTION,
+    FEED_SORTS,
+    MAX_SEARCH_LENGTH,
     POSTS_COLLECTION,
     VOTE_TARGETS,
     VOTES_COLLECTION,
+    CommunityCategory,
     CommunityCommentCreate,
     CommunityPostCreate,
+    CommunitySolutionUpdate,
+    FeedSort,
+    FeedStatus,
     VoteTarget,
     add_vote,
+    clear_accepted_solution,
     delete_comment_votes,
     delete_post_cascade,
+    feed_query,
     lookup_author_name,
     remove_vote,
     serialize_comment,
@@ -42,6 +51,7 @@ async def ensure_community_indexes():
     await posts.create_index([("created_at", -1), ("_id", -1)], name="post_feed")
     await posts.create_index([("category", 1), ("created_at", -1)], name="post_category_feed")
     await posts.create_index([("author_id", 1)], name="post_author")
+    await posts.create_index([("vote_count", -1), ("created_at", -1), ("_id", -1)], name="post_top_feed")
     comments = get_collection(COMMENTS_COLLECTION)
     await comments.create_index([("post_id", 1), ("created_at", 1), ("_id", 1)], name="comment_thread")
     await comments.create_index([("author_id", 1)], name="comment_author")
@@ -74,13 +84,18 @@ async def require_post(post_id: str) -> dict:
 async def list_posts(
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=20, ge=1, le=50),
+    category: Optional[CommunityCategory] = Query(default=None),
+    status: Optional[FeedStatus] = Query(default=None),
+    q: Optional[str] = Query(default=None, max_length=MAX_SEARCH_LENGTH),
+    sort: FeedSort = Query(default="new"),
     current_user: dict = Depends(require_firebase_user),
 ):
     uid = firebase_uid(current_user)
     posts = get_collection(POSTS_COLLECTION)
     await ensure_community_indexes()
-    count = await posts.count_documents({})
-    cursor = posts.find({}).sort([("created_at", -1), ("_id", -1)]).skip(offset).limit(limit)
+    query = feed_query(category, status, q)
+    count = await posts.count_documents(query)
+    cursor = posts.find(query).sort(FEED_SORTS[sort]).skip(offset).limit(limit)
     page = [post async for post in cursor]
     voted = await viewer_voted_ids(db_instance.db, uid, "post", [str(post["_id"]) for post in page])
     results = [serialize_post(post, uid, str(post["_id"]) in voted) for post in page]
@@ -134,9 +149,7 @@ async def get_post(
     current_user: dict = Depends(require_firebase_user),
 ):
     uid = firebase_uid(current_user)
-    post = await require_post(post_id)
-    voted = await viewer_voted_ids(db_instance.db, uid, "post", [post_id])
-    return {"post": serialize_post(post, uid, post_id in voted)}
+    return {"post": await serialize_for_viewer(await require_post(post_id), uid)}
 
 
 @router.delete("/posts/{post_id}")
@@ -163,16 +176,31 @@ async def list_comments(
     current_user: dict = Depends(require_firebase_user),
 ):
     uid = firebase_uid(current_user)
-    await require_post(post_id)
+    post = await require_post(post_id)
+    accepted_id = post.get("accepted_comment_id")
     await ensure_community_indexes()
     comments = get_collection(COMMENTS_COLLECTION)
     query = {"post_id": post_id}
     count = await comments.count_documents(query)
     cursor = comments.find(query).sort([("created_at", 1), ("_id", 1)]).skip(offset).limit(limit)
     page = [comment async for comment in cursor]
-    voted = await viewer_voted_ids(db_instance.db, uid, "comment", [str(c["_id"]) for c in page])
-    results = [serialize_comment(comment, uid, str(comment["_id"]) in voted) for comment in page]
-    return {"count": count, "offset": offset, "limit": limit, "results": results}
+    # The accepted comment is always returned so it can be pinned, whichever page it is on.
+    solution = None
+    if accepted_id and ObjectId.is_valid(accepted_id):
+        solution = next((c for c in page if str(c["_id"]) == accepted_id), None) or await comments.find_one(
+            {"_id": ObjectId(accepted_id), "post_id": post_id}
+        )
+    ids = [str(c["_id"]) for c in page] + ([accepted_id] if solution else [])
+    voted = await viewer_voted_ids(db_instance.db, uid, "comment", ids)
+
+    def serialize(comment):
+        return serialize_comment(comment, uid, str(comment["_id"]) in voted, accepted_id)
+
+    return {
+        "count": count, "offset": offset, "limit": limit,
+        "results": [serialize(comment) for comment in page],
+        "solution": serialize(solution) if solution else None,
+    }
 
 
 @router.post("/posts/{post_id}/comments", status_code=201)
@@ -219,11 +247,67 @@ async def delete_comment(
         raise HTTPException(status_code=404, detail="Comment not found.")
     await delete_comment_votes(db_instance.db, [comment_id])
     if ObjectId.is_valid(comment.get("post_id")):
+        parent_id = ObjectId(comment["post_id"])
         await get_collection(POSTS_COLLECTION).update_one(
-            {"_id": ObjectId(comment["post_id"]), "comment_count": {"$gt": 0}},
+            {"_id": parent_id, "comment_count": {"$gt": 0}},
             {"$inc": {"comment_count": -1}},
         )
+        await clear_accepted_solution(db_instance.db, parent_id, comment_id)
     return {"message": "Comment deleted.", "comment_id": comment_id}
+
+
+async def require_own_post(post_id: str, uid: str) -> dict:
+    post = await require_post(post_id)
+    if post.get("author_id") != uid:
+        raise HTTPException(status_code=403, detail="Only the post author can choose a solution.")
+    return post
+
+
+async def serialize_for_viewer(post: dict, uid: str) -> dict:
+    post_id = str(post["_id"])
+    voted = await viewer_voted_ids(db_instance.db, uid, "post", [post_id])
+    return serialize_post(post, uid, post_id in voted)
+
+
+@router.put("/posts/{post_id}/solution")
+async def mark_solution(
+    post_id: str,
+    payload: CommunitySolutionUpdate,
+    current_user: dict = Depends(require_firebase_user),
+):
+    uid = firebase_uid(current_user)
+    post = await require_own_post(post_id, uid)
+    comment_id = payload.comment_id
+    comments = get_collection(COMMENTS_COLLECTION)
+    if not await comments.find_one({"_id": comment_object_id(comment_id), "post_id": post_id}, {"_id": 1}):
+        raise HTTPException(status_code=404, detail="Comment not found on this post.")
+
+    posts = get_collection(POSTS_COLLECTION)
+    result = await posts.update_one(
+        {"_id": post["_id"], "author_id": uid},
+        {"$set": {"solved": True, "accepted_comment_id": comment_id}},
+    )
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Post not found.")
+    # The comment may have been deleted between the check and the update.
+    if not await comments.find_one({"_id": ObjectId(comment_id)}, {"_id": 1}):
+        await clear_accepted_solution(db_instance.db, post["_id"], comment_id)
+        raise HTTPException(status_code=404, detail="Comment not found on this post.")
+    return {"post": await serialize_for_viewer(await require_post(post_id), uid)}
+
+
+@router.delete("/posts/{post_id}/solution")
+async def clear_solution(
+    post_id: str,
+    current_user: dict = Depends(require_firebase_user),
+):
+    uid = firebase_uid(current_user)
+    post = await require_own_post(post_id, uid)
+    await get_collection(POSTS_COLLECTION).update_one(
+        {"_id": post["_id"], "author_id": uid},
+        {"$set": {"solved": False, "accepted_comment_id": None}},
+    )
+    return {"post": await serialize_for_viewer(await require_post(post_id), uid)}
 
 
 async def _set_vote(target_type: VoteTarget, target_id: str, current_user: dict, voted: bool):
