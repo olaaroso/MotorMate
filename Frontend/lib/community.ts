@@ -17,10 +17,18 @@ export type CommunityCategory = (typeof COMMUNITY_CATEGORIES)[number]["value"];
 export const POST_TITLE_MIN = 5;
 export const POST_TITLE_MAX = 150;
 export const POST_BODY_MAX = 5000;
+export const COMMENT_BODY_MAX = 3000;
 export const COMMUNITY_PAGE_SIZE = 20;
+export const COMMENTS_PAGE_SIZE = 50;
 
 export function categoryLabel(category: string) {
   return COMMUNITY_CATEGORIES.find((item) => item.value === category)?.label || "General";
+}
+
+export function formatCommunityDate(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
 export type CommunityVehicleSnapshot = {
@@ -44,14 +52,35 @@ export type CommunityPost = {
   created_at: string;
   updated_at: string;
   is_mine: boolean;
+  viewer_has_voted: boolean;
 };
 
-export type CommunityFeedResponse = {
+export type CommunityComment = {
+  id: string;
+  author_name: string;
+  body: string;
+  vote_count: number;
+  created_at: string;
+  is_mine: boolean;
+  viewer_has_voted: boolean;
+};
+
+type PagedResponse<T> = {
   count: number;
   offset: number;
   limit: number;
-  results: CommunityPost[];
+  results: T[];
 };
+
+export type CommunityFeedResponse = PagedResponse<CommunityPost>;
+export type CommunityCommentsResponse = PagedResponse<CommunityComment>;
+
+export type CommunityVoteResult = {
+  vote_count: number;
+  viewer_has_voted: boolean;
+};
+
+export type CommunityVoteTarget = "post" | "comment";
 
 export type CreateCommunityPostPayload = {
   title: string;
@@ -121,3 +150,54 @@ export async function createCommunityPost(payload: CreateCommunityPostPayload) {
   );
   return data.post;
 }
+
+export async function fetchCommunityPost(postId: string) {
+  const data = await communityRequest<{ post: CommunityPost }>(
+    `/posts/${encodeURIComponent(postId)}`,
+    {},
+    "Unable to load this post.",
+  );
+  return data.post;
+}
+
+export function fetchPostComments(postId: string, offset = 0, limit = COMMENTS_PAGE_SIZE) {
+  const params = new URLSearchParams({ offset: String(offset), limit: String(limit) });
+  return communityRequest<CommunityCommentsResponse>(
+    `/posts/${encodeURIComponent(postId)}/comments?${params.toString()}`,
+    {},
+    "Unable to load comments.",
+  );
+}
+
+export async function createComment(postId: string, body: string) {
+  const data = await communityRequest<{ comment: CommunityComment }>(
+    `/posts/${encodeURIComponent(postId)}/comments`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ body }),
+    },
+    "Unable to add your comment.",
+  );
+  return data.comment;
+}
+
+export async function deleteComment(commentId: string) {
+  await communityRequest<{ message: string }>(
+    `/comments/${encodeURIComponent(commentId)}`,
+    { method: "DELETE" },
+    "Unable to delete this comment.",
+  );
+}
+
+export function setCommunityVote(target: CommunityVoteTarget, id: string, voted: boolean) {
+  const collection = target === "post" ? "posts" : "comments";
+  return communityRequest<CommunityVoteResult>(
+    `/${collection}/${encodeURIComponent(id)}/vote`,
+    { method: voted ? "PUT" : "DELETE" },
+    "Unable to update your vote.",
+  );
+}
+
+export const setPostVote = (postId: string, voted: boolean) => setCommunityVote("post", postId, voted);
+export const setCommentVote = (commentId: string, voted: boolean) => setCommunityVote("comment", commentId, voted);

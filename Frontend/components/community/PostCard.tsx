@@ -1,61 +1,30 @@
-import { ArrowBigUp, CircleCheck, MessageSquare } from "lucide-react";
+import Link from "next/link";
+import { MessageSquare } from "lucide-react";
+import PostMeta from "@/components/community/PostMeta";
+import UpvoteButton from "@/components/community/UpvoteButton";
 import VehicleBadge from "@/components/community/VehicleBadge";
-import { categoryLabel, type CommunityPost } from "@/lib/community";
+import type { CommunityPost } from "@/lib/community";
 
-function formatPostedAt(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-}
+type PostCardProps = {
+  post: CommunityPost;
+  onPostUpdated: (post: CommunityPost) => void;
+};
 
-export default function PostCard({ post }: { post: CommunityPost }) {
-  const postedAt = formatPostedAt(post.created_at);
-  const initials = post.author_name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase())
-    .join("") || "MM";
+export default function PostCard({ post, onPostUpdated }: PostCardProps) {
+  const href = `/community/${encodeURIComponent(post.id)}`;
 
   return (
-    <article className="rounded-2xl border border-slate-200 bg-white p-6 shadow-[0_8px_30px_rgba(15,23,42,0.04)]">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#001F3F] text-xs font-bold text-white">
-            {initials}
-          </div>
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-slate-900">
-              {post.author_name}
-              {post.is_mine && <span className="ml-2 text-xs font-medium text-slate-400">(you)</span>}
-            </p>
-            {postedAt && (
-              <time dateTime={post.created_at} className="text-xs text-slate-500">
-                {postedAt}
-              </time>
-            )}
-          </div>
-        </div>
+    <article className="rounded-2xl border border-slate-200 bg-white p-6 shadow-[0_8px_30px_rgba(15,23,42,0.04)] transition hover:border-slate-300">
+      <PostMeta post={post} />
 
-        <div className="flex flex-wrap items-center gap-2">
-          {post.solved && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-green-50 px-3 py-1 text-xs font-semibold text-green-700">
-              <CircleCheck size={14} />
-              Answered
-            </span>
-          )}
-          <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-[#001F3F]">
-            {categoryLabel(post.category)}
-          </span>
-        </div>
-      </div>
-
-      <h3 className="mt-4 whitespace-pre-wrap break-words text-lg font-bold text-[#001F3F]">
-        {post.title}
-      </h3>
-      <p className="mt-2 line-clamp-4 whitespace-pre-wrap break-words text-sm leading-6 text-slate-600">
-        {post.body}
-      </p>
+      <Link href={href} className="group mt-4 block rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-[#001F3F]/30">
+        <h3 className="whitespace-pre-wrap break-words text-lg font-bold text-[#001F3F] group-hover:underline">
+          {post.title}
+        </h3>
+        <p className="mt-2 line-clamp-4 whitespace-pre-wrap break-words text-sm leading-6 text-slate-600">
+          {post.body}
+        </p>
+      </Link>
 
       {post.vehicle && (
         <div className="mt-4">
@@ -63,15 +32,25 @@ export default function PostCard({ post }: { post: CommunityPost }) {
         </div>
       )}
 
-      <div className="mt-5 flex items-center gap-5 border-t border-slate-100 pt-4 text-sm text-slate-500">
-        <span className="inline-flex items-center gap-1.5" aria-label={`${post.vote_count} upvotes`}>
-          <ArrowBigUp size={18} />
-          {post.vote_count}
-        </span>
-        <span className="inline-flex items-center gap-1.5" aria-label={`${post.comment_count} comments`}>
+      <div className="mt-5 flex flex-wrap items-center gap-4 border-t border-slate-100 pt-4 text-sm text-slate-500">
+        <UpvoteButton
+          target="post"
+          targetId={post.id}
+          count={post.vote_count}
+          voted={post.viewer_has_voted}
+          onChange={(result) => onPostUpdated({
+            ...post,
+            vote_count: result.vote_count,
+            viewer_has_voted: result.viewer_has_voted,
+          })}
+        />
+        <Link
+          href={href}
+          className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 transition hover:bg-slate-50 hover:text-[#001F3F]"
+        >
           <MessageSquare size={16} />
-          {post.comment_count}
-        </span>
+          {post.comment_count} {post.comment_count === 1 ? "comment" : "comments"}
+        </Link>
       </div>
     </article>
   );

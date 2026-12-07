@@ -119,6 +119,10 @@ export default function CommunityPage() {
 
   const closeModal = useCallback(() => setCreating(false), []);
 
+  const handlePostUpdated = useCallback((updated: CommunityPost) => {
+    setPosts((existing) => existing.map((post) => (post.id === updated.id ? updated : post)));
+  }, []);
+
   return (
     <div className="mx-auto max-w-5xl p-8">
       <section className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
@@ -203,7 +207,7 @@ export default function CommunityPage() {
         ) : (
           <div className="space-y-5">
             {posts.map((post) => (
-              <PostCard key={post.id} post={post} />
+              <PostCard key={post.id} post={post} onPostUpdated={handlePostUpdated} />
             ))}
 
             {loadMoreError && (

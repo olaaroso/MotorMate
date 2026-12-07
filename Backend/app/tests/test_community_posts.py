@@ -69,7 +69,7 @@ async def test_create_post_stores_token_identity_and_hides_it(community_api):
     post = response.json()["post"]
     assert set(post) == {
         "id", "author_name", "title", "body", "category", "vehicle", "vote_count", "comment_count",
-        "solved", "accepted_comment_id", "created_at", "updated_at", "is_mine",
+        "solved", "accepted_comment_id", "created_at", "updated_at", "is_mine", "viewer_has_voted",
     }
     assert post["title"] == "Squealing brakes" and post["body"] == "Noise when stopping."
     assert post["author_name"] == "Jason M."
