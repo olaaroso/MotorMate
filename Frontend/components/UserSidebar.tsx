@@ -11,6 +11,7 @@ import {
   Hammer,
   LayoutDashboard,
   MapPin,
+  MessagesSquare,
   Package,
   Wrench,
 } from "lucide-react";
@@ -35,6 +36,11 @@ const links = [
     name: "Find Mechanics",
     href: "/mechanics",
     icon: MapPin,
+  },
+  {
+    name: "Community",
+    href: "/community",
+    icon: MessagesSquare,
   },
   {
     name: "My Appointments",
