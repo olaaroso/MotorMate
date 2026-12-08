@@ -1,18 +1,11 @@
 """Verified shop reviews, stored on the completed service request."""
-import re
 from datetime import datetime, timezone
 
 from bson import ObjectId
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-
-# These detect common accidental disclosures, not every possible form of PII.
-_PRIVATE_TEXT = (
-    re.compile(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}"),
-    re.compile(r"(?<!\d)(?:\+?1[ .-]?)?(?:\(\d{3}\)|\d{3})[ .-]?\d{3}[ .-]?\d{4}(?!\d)"),
-    re.compile(r"\b(?=[A-HJ-NPR-Z0-9]{17}\b)(?=[A-HJ-NPR-Z0-9]*\d)[A-HJ-NPR-Z0-9]{17}\b", re.I),
-)
+from app.services.private_text import contains_private_text
 
 
 class MechanicReviewCreate(BaseModel):
@@ -25,7 +18,7 @@ class MechanicReviewCreate(BaseModel):
     @classmethod
     def validate_comment(cls, value: str) -> str:
         value = value.strip()
-        if any(pattern.search(value) for pattern in _PRIVATE_TEXT):
+        if contains_private_text(value):
             raise ValueError("Do not include email addresses, phone numbers or VINs in public reviews.")
         return value
 

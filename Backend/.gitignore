@@ -27,4 +27,6 @@ mlflow.db
 
 # OS generated files
 .DS_Store
+
+# Firebase Service Account
 firebase-service-account.json

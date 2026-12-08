@@ -11,6 +11,7 @@ import {
   Hammer,
   LayoutDashboard,
   MapPin,
+  MessagesSquare,
   Package,
   Wrench,
 } from "lucide-react";
@@ -35,6 +36,11 @@ const links = [
     name: "Find Mechanics",
     href: "/mechanics",
     icon: MapPin,
+  },
+  {
+    name: "Community",
+    href: "/community",
+    icon: MessagesSquare,
   },
   {
     name: "My Appointments",
@@ -62,7 +68,7 @@ export default function UserSidebar() {
   const pathname = usePathname();
 
   return (
-    <aside className="sticky top-0 flex h-screen w-18 shrink-0 flex-col border-r border-white/10 bg-[#001F3F] px-2 py-5 text-white lg:w-68 lg:px-4">
+    <aside className="sticky top-0 flex h-screen w-18 shrink-0 flex-col overflow-x-hidden overflow-y-auto border-r border-white/10 bg-[#001F3F] px-2 py-5 text-white [scrollbar-color:rgba(255,255,255,0.2)_transparent] [scrollbar-width:thin] lg:w-68 lg:px-4">
       <Link
         href="/userDashboard"
         className="flex items-center justify-center gap-3 rounded-2xl px-1 py-2 lg:justify-start lg:px-3"
@@ -91,7 +97,7 @@ export default function UserSidebar() {
         Workspace
       </div>
 
-      <nav className="mt-3 space-y-1.5 lg:mt-3">
+      <nav className="mt-3 mb-6 space-y-1.5 lg:mt-3">
         {links.map((link) => {
           const Icon = link.icon;
 

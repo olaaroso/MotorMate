@@ -1,5 +1,6 @@
 """Small in-memory stand-ins for the Motor collection methods the routes use."""
 
+import re
 from copy import deepcopy
 from types import SimpleNamespace
 
@@ -38,6 +39,19 @@ def unset_path(document: dict, key: str):
     target.pop(leaf, None)
 
 
+SUPPORTED_OPERATORS = {"$in", "$ne", "$exists", "$nin", "$lt", "$gt", "$lte", "$gte", "$regex", "$options"}
+
+
+def regex_matches(actual, expected: dict) -> bool:
+    options = expected.get("$options", "")
+    if set(options) - {"i"}:
+        raise NotImplementedError(f"fake_mongo does not support $regex options {options!r}")
+    flags = re.IGNORECASE if "i" in options else 0
+    # Like MongoDB, a pattern matches an array field when any string element matches.
+    values = actual if isinstance(actual, list) else [actual]
+    return any(isinstance(value, str) and re.search(expected["$regex"], value, flags) for value in values)
+
+
 def matches(document: dict, query: dict) -> bool:
     missing = object()
     for key, expected in query.items():
@@ -45,8 +59,16 @@ def matches(document: dict, query: dict) -> bool:
             if not any(matches(document, alternative) for alternative in expected):
                 return False
             continue
+        if key.startswith("$"):
+            raise NotImplementedError(f"fake_mongo does not support top-level {key}")
         actual = get_path(document, key)
         if isinstance(expected, dict) and any(op.startswith("$") for op in expected):
+            # Fail loudly instead of silently matching on an unimplemented operator.
+            unsupported = {op for op in expected if op.startswith("$")} - SUPPORTED_OPERATORS
+            if unsupported:
+                raise NotImplementedError(f"fake_mongo does not support {sorted(unsupported)}")
+            if "$regex" in expected and not regex_matches(actual, expected):
+                return False
             if "$in" in expected and actual not in expected["$in"]:
                 return False
             if "$ne" in expected and actual == expected["$ne"]:
