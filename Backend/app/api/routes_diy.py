@@ -160,20 +160,15 @@ class DIYListingUpdate(BaseModel):
 
 
 class RentalRequestCreate(BaseModel):
-
     listing_id: str
-
-
-
     renter_id: str
-
     renter_name: str
-
-
-
     start_date: date
-
     end_date: date
+    card_last4: Optional[str] = Field(default=None, max_length=4)
+    card_brand: Optional[str] = Field(default=None, max_length=32)
+    cardholder_name: Optional[str] = Field(default=None, max_length=120)
+    billing_address: Optional[str] = Field(default=None, max_length=240)
 
 
 
@@ -477,54 +472,26 @@ async def normalize_legacy_listing_availability(
 
 
 @router.get("/listings")
-
 async def list_listings(
-
-    sort_by: str = "distance",
-
-    order: str = "asc",
-
-    category: Optional[str] = None,
-
-    search: Optional[str] = None,
-
-    exclude_owner_id: Optional[str] = None,
+        sort_by: str = "distance",
+        order: str = "asc",
+        category: Optional[str] = None,
+        search: Optional[str] = None,
+        location: Optional[str] = None,
+        exclude_owner_id: Optional[str] = None,
 ):
-
     tools_collection = get_tools_collection()
 
-
-
     try:
-
-        await normalize_legacy_listing_availability(
-            tools_collection
-        )
+        await normalize_legacy_listing_availability(tools_collection)
 
         if await tools_collection.count_documents({}) == 0:
-
             await tools_collection.insert_many(
-
-                [
-
-                    dict(tool)
-
-                    for tool in DEFAULT_SEED_LISTINGS
-
-                ]
-
+                [dict(tool) for tool in DEFAULT_SEED_LISTINGS]
             )
 
-
-
-        # Public ToolDrop should only display tools
-
-        # that are currently available to rent.
-
-        filter_query = {
-
+        filter_query: dict = {
             "availability": "available",
-
         }
 
         if exclude_owner_id:
@@ -533,28 +500,36 @@ async def list_listings(
             }
 
         if category and category.lower() != "all":
-
             filter_query["category"] = {
-
-                "$regex": f"^{category}$",
-
+                "$regex": f"^{re.escape(category.strip())}$",
                 "$options": "i",
-
             }
 
+        and_clauses = []
 
+        if search and search.strip():
+            escaped_search = re.escape(search.strip())
+            and_clauses.append({
+                "$or": [
+                    {"item_name": {"$regex": escaped_search, "$options": "i"}},
+                    {"description": {"$regex": escaped_search, "$options": "i"}},
+                    {"specifications": {"$regex": escaped_search, "$options": "i"}},
+                    {"category": {"$regex": escaped_search, "$options": "i"}},
+                ]
+            })
 
-        if search:
+        if location and location.strip():
+            loc_parts = [p.strip() for p in location.split(",") if p.strip()]
+            loc_conditions = []
+            for part in loc_parts:
+                escaped_part = re.escape(part)
+                loc_conditions.append({"location": {"$regex": escaped_part, "$options": "i"}})
+                loc_conditions.append({"zip_code": {"$regex": escaped_part, "$options": "i"}})
+            if loc_conditions:
+                and_clauses.append({"$or": loc_conditions})
 
-            filter_query["item_name"] = {
-
-                "$regex": search,
-
-                "$options": "i",
-
-            }
-
-
+        if and_clauses:
+            filter_query["$and"] = and_clauses
 
         sort_key = sort_by.lower()
 
@@ -572,21 +547,9 @@ async def list_listings(
 
         cursor = tools_collection.find(filter_query).sort(field, sort_direction)
 
-
-
         results = []
-
-
-
         async for tool in cursor:
-
-            results.append(
-
-                serialize_public_listing(tool)
-
-            )
-
-
+            results.append(serialize_public_listing(tool))
 
         stats = await tool_review_stats([tool["id"] for tool in results])
         for tool in results:
@@ -595,33 +558,16 @@ async def list_listings(
             results.sort(key=lambda tool: tool["rating"], reverse=sort_direction == -1)
 
         return {
-
             "results": results,
-
         }
 
-
-
     except HTTPException:
-
         raise
 
-
-
     except Exception as exc:
-
         raise HTTPException(
-
             status_code=500,
-
-            detail=(
-
-                "Failed to retrieve listings: "
-
-                f"{str(exc)}"
-
-            ),
-
+            detail=f"Failed to retrieve listings: {str(exc)}",
         )
 
 
@@ -1672,137 +1618,42 @@ async def create_rental_request(
 
 
 
+        cleaned_last4 = re.sub(r"\D", "", payload.card_last4 or "")[-4:] or "4242"
+        card_brand = (payload.card_brand or "Card").strip() or "Card"
+        cardholder_name = (payload.cardholder_name or renter_name).strip()
+        billing_address = (payload.billing_address or "").strip()
+        authorization_ref = f"AUTH-{secrets.token_hex(4).upper()}"
+
         request_document = {
             "photo_requirements": listing.get("photo_requirements", []),
-
-            "listing_id":
-
-                payload.listing_id,
-
-
-
-            "owner_id":
-
-                owner_id,
-
-
-
-            "renter_id":
-
-                renter_id,
-
-
-
-            "renter_name":
-
-                renter_name,
-
-
-
-            "seller_name":
-
-                listing.get(
-
-                    "seller_name",
-
-                    "MotorMate User",
-
-                ),
-
-
-
-            "tool_name":
-
-                listing.get(
-
-                    "item_name",
-
-                    "Tool",
-
-                ),
-
-
-
-            "photo_urls":
-
-                listing.get(
-
-                    "photo_urls",
-
-                    [],
-
-                ),
-
-
-
-            "location":
-
-                listing.get(
-
-                    "location",
-
-                    "",
-
-                ),
-
-
-
-            "start_date":
-
-                payload.start_date.isoformat(),
-
-
-
-            "end_date":
-
-                payload.end_date.isoformat(),
-
-
-
-            "daily_rate":
-
-                daily_rate,
-
-
-
-            "deposit":
-
-                deposit,
-
-
-
-            "rental_days":
-
-                total_days,
-
-
-
-            "rental_price":
-
-                rental_price,
-
-
-
-            "total_with_deposit":
-
-                total_with_deposit,
-
-
-
-            "status":
-
-                "pending",
-
-
-
-            "created_at":
-
-                datetime.now(
-
-                    timezone.utc
-
-                ).isoformat(),
-
+            "listing_id": payload.listing_id,
+            "owner_id": owner_id,
+            "renter_id": renter_id,
+            "renter_name": renter_name,
+            "seller_name": listing.get("seller_name", "MotorMate User"),
+            "tool_name": listing.get("item_name", "Tool"),
+            "photo_urls": listing.get("photo_urls", []),
+            "location": listing.get("location", ""),
+            "start_date": payload.start_date.isoformat(),
+            "end_date": payload.end_date.isoformat(),
+            "daily_rate": daily_rate,
+            "deposit": deposit,
+            "rental_days": total_days,
+            "base_rental_price": rental_price,
+            "extension_charges": 0.0,
+            "rental_price": rental_price,
+            "total_with_deposit": total_with_deposit,
+            "authorized_total": total_with_deposit,
+            "payment_authorized": True,
+            "payment_status": "hold_placed",
+            "deposit_status": "held" if deposit > 0 else "none",
+            "authorization_ref": authorization_ref,
+            "card_last4": cleaned_last4,
+            "card_brand": card_brand,
+            "cardholder_name": cardholder_name,
+            "billing_address": billing_address,
+            "status": "pending",
+            "created_at": datetime.now(timezone.utc).isoformat(),
         }
 
 
@@ -2290,6 +2141,7 @@ async def approve_rental_request(
             timezone.utc
         ).isoformat()
 
+        deposit_amount = float(rental_request.get("deposit") or 0)
         await rental_requests_collection.update_one(
             {
                 "_id": ObjectId(request_id),
@@ -2300,6 +2152,13 @@ async def approve_rental_request(
                 "$set": {
                     "status": "approved",
                     "approved_at": approved_at,
+                    "payment_status": (
+                        "rental_paid_deposit_held"
+                        if deposit_amount > 0
+                        else "rental_paid"
+                    ),
+                    "deposit_status": "held" if deposit_amount > 0 else "none",
+                    "rental_captured_at": approved_at,
                 }
             },
         )
@@ -2325,7 +2184,8 @@ async def approve_rental_request(
                 "$set": {
                     "status": "rejected",
                     "rejected_at": approved_at,
-                    "rejection_reason": (
+                    "rejection_reason"
+                    "payment_status": "hold_voided", "deposit_status": "voided" (
                         "This request overlaps dates "
                         "that were approved for "
                         "another renter."
@@ -2441,6 +2301,7 @@ async def borrower_cancel_rental(
                 "status": "cancelled",
                 "cancelled_at": cancelled_at,
                 "cancellation_reason": "Cancelled by borrower.",
+                "payment_status": "hold_voided", "deposit_status": "voided"
             }
         },
     )
@@ -2569,6 +2430,7 @@ async def cancel_rental(
                     "cancelled_at": cancelled_at,
                     "cancellation_reason":
                         "Cancelled by tool owner.",
+                    "payment_status": "hold_voided", "deposit_status": "voided"
                 }
             },
         )
@@ -2773,11 +2635,42 @@ async def owner_confirm_return(
         raise HTTPException(400, "Only borrowers may submit condition photos.")
     rentals = get_rental_requests_collection()
     now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(timezone.utc).isoformat()
+    existing_return = await rentals.find_one(
+        {"_id": ObjectId(request_id), "owner_id": owner_id.strip(), "status": "return_pending"}
+    )
+    if not existing_return:
+        raise HTTPException(409, "The borrower must submit the return before the owner confirms it.")
+
+    has_issue_or_late_fee = bool(existing_return.get("handoff_issue_open")) or float(existing_return.get("late_fee") or 0) > 0
+    deposit_amount = float(existing_return.get("deposit") or 0)
+
+    if deposit_amount <= 0:
+        final_payment_status = "completed"
+        final_deposit_status = "none"
+    elif has_issue_or_late_fee:
+        final_payment_status = "deposit_review"
+        final_deposit_status = "held_for_review"
+    else:
+        final_payment_status = "completed_deposit_released"
+        final_deposit_status = "released"
+
+    completion_fields = {
+        "status": "completed",
+        "return_owner_confirmed_at": now,
+        "payment_status": final_payment_status,
+        "deposit_status": final_deposit_status,
+    }
+    if final_deposit_status == "released":
+        completion_fields["deposit_released_at"] = now
+
     result = await rentals.find_one_and_update(
         {"_id": ObjectId(request_id), "owner_id": owner_id.strip(), "status": "return_pending"},
-        {"$set": {"status": "completed", "return_owner_confirmed_at": now}},
+        {"$set": completion_fields},
         return_document=True,
     )
+    if not result:
+        raise HTTPException(409, "The borrower must submit the return before the owner confirms it.")
     if not result:
         raise HTTPException(409, "The borrower must submit the return before the owner confirms it.")
 
@@ -2940,6 +2833,7 @@ async def reject_rental_request(
                 "$set": {
                     "status": "rejected",
                     "rejected_at": rejected_at,
+                    "payment_status": "hold_voided", "deposit_status": "voided"
                 }
             },
         )

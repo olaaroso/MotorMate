@@ -26,6 +26,7 @@ import {
   UserRound,
   X,
   XCircle,
+  ShieldCheck
 } from "lucide-react";
 
 import { auth, db } from "@/lib/firebase";
@@ -95,6 +96,11 @@ type RentalRequest = {
   handoff_issue?: { reason?: string; reported_by?: string };
   created_at?: string;
   extension_request?: { status?: string; original_end_date?: string; requested_end_date?: string };
+  payment_authorized?: boolean;
+  payment_status?: string;
+  authorization_ref?: string;
+  card_last4?: string;
+  authorized_total?: number;
 };
 
 // Same colors and icon pattern as the mechanic Repair Requests dashboard.
@@ -1365,6 +1371,10 @@ export default function MyToolsPage() {
                               <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700 ring-1 ring-amber-100">
                           <Clock size={13} /> Pending
                         </span>
+                              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-100">
+                                <ShieldCheck size={13} /> Payment Authorized
+                                {request.authorization_ref ? ` · ${request.authorization_ref}` : ""}
+                              </span>
                             </div>
 
                             <h3 className="mt-1 text-lg font-bold text-[#001F3F]">
@@ -1568,6 +1578,10 @@ export default function MyToolsPage() {
                                   <div className="flex flex-col gap-2">
                                     <div className="inline-flex items-center justify-center gap-1.5 rounded-full bg-emerald-50 px-4 py-2 text-center text-sm font-semibold text-emerald-700 ring-1 ring-emerald-100">
                                       <CheckCircle2 size={13} /> Approved — Upcoming
+                                    </div>
+                                    <div className="inline-flex items-center justify-center gap-1.5 rounded-full bg-blue-50 px-4 py-1.5 text-center text-xs font-semibold text-[#001F3F] ring-1 ring-blue-100">
+                                      <ShieldCheck size={13} /> Payment Authorized
+                                      {request.card_last4 ? ` (•••• ${request.card_last4})` : ""}
                                     </div>
 
                                     <button
