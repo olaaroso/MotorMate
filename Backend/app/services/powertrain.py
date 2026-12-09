@@ -32,13 +32,14 @@ def classify_powertrain(data):
 def decoded_fields(data):
     return {"powertrain": classify_powertrain(data),
             "fuel_type": data.get("FuelTypePrimary") or None,
+            "secondary_fuel_type": data.get("FuelTypeSecondary") or None,
             "electrification_level": data.get("ElectrificationLevel") or None}
 
 
 async def resolve_powertrain(vehicle, collection=None, decoded=None):
     """Backfill old garage records; leave unknowns retryable."""
     stored = vehicle.get("powertrain")
-    if decoded is None and stored in POWERTRAINS - {"unknown"}:
+    if decoded is None and stored in POWERTRAINS - {"unknown"} and (stored != "hybrid" or "secondary_fuel_type" in vehicle):
         return stored
     vin = str(vehicle.get("vin") or "").strip()
     if decoded is None and len(vin) == 17:
@@ -66,8 +67,8 @@ def compatible_repairs(repairs, powertrain, fuel_type=None):
         excluded = {"spark plugs"}
     elif powertrain == "hybrid":
         # Hybrid designs vary; don't recommend a conventional alternator or flush blindly.
-        excluded = {"alternator", "transmission fluid flush"}
-        if "diesel" in str(fuel_type or "").lower():
+        excluded = {"alternator", "transmission fluid flush", "timing belt"}
+        if "gasoline" not in str(fuel_type or "").lower() or "diesel" in str(fuel_type or "").lower():
             excluded.add("spark plugs")
     elif powertrain == "unknown":
         excluded = {"spark plugs", "timing belt", "alternator", "transmission fluid flush"}

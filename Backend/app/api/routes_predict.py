@@ -51,7 +51,7 @@ async def create_vehicle_prediction(
     powertrain = await resolve_powertrain(vehicle, vehicles_collection)
     prediction_results = await predict_maintenance(
         powertrain=powertrain,
-        fuel_type=vehicle.get("fuel_type"),
+        fuel_type=" ".join(str(vehicle.get(k) or "") for k in ("fuel_type", "secondary_fuel_type")),
         make=make,
         model_name=model_name,
         year=year,
@@ -177,7 +177,7 @@ async def get_prediction(
     fields = decoded_fields(vehicle_data)
     prediction_results = await predict_maintenance(
         powertrain=fields["powertrain"],
-        fuel_type=fields["fuel_type"],
+        fuel_type=" ".join(str(fields.get(k) or "") for k in ("fuel_type", "secondary_fuel_type")),
         make=vehicle_data.get("Make", "Unknown"),
         model_name=vehicle_data.get("Model", "Unknown"),
         year=year,

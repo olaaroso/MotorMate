@@ -135,11 +135,12 @@ export default function VehicleCard({
         { part: string; service_date: string; mileage: number }[]
     >([]);
     const [serviceRevision, setServiceRevision] = useState(0);
+    const [hasForecast, setHasForecast] = useState(false);
     const [activeTab, setActiveTab] = useState<VehicleTab>("Overview");
     const [menuOpen, setMenuOpen] = useState(false);
 
     const [isEditing, setIsEditing] = useState(false);
-    const [mileage, setMileage] = useState(vehicle.current_mileage || 0);
+    const [mileage, setMileage] = useState(String(vehicle.current_mileage ?? 0));
     const [displayMileage, setDisplayMileage] = useState(
         vehicle.current_mileage || 0
     );
@@ -195,7 +196,7 @@ export default function VehicleCard({
     }, [vehicle.documents]);
 
     const handleOpenEdit = () => {
-        setMileage(Number(vehicle.current_mileage) || 0);
+        setMileage(String(vehicle.current_mileage ?? 0));
         setDrivingHabits(vehicle.driving_habits || "City Commute");
         setClimateCondition(vehicle.climate_condition || "Moderate");
         setPrimaryUsage(vehicle.primary_usage || "Daily Commuting");
@@ -242,6 +243,7 @@ export default function VehicleCard({
                     data.prediction?.upcoming_repairs || [];
 
                 if (!cancelled) {
+                    setHasForecast(Boolean(data.prediction));
                     setPredictions(upcoming);
                     setRecentlyServiced(
                         data.prediction?.recently_serviced || []
@@ -325,6 +327,7 @@ export default function VehicleCard({
             const data = await response.json();
             const upcoming: PredictionItem[] = data.upcoming_repairs || [];
 
+            setHasForecast(Boolean(data.prediction));
             setPredictions(upcoming);
             setRecentlyServiced(data.prediction?.recently_serviced || []);
             onPredictionUpdated?.(vehicleId, upcoming[0] || null);
@@ -354,8 +357,8 @@ export default function VehicleCard({
             return;
         }
 
-        if (mileage < 0) {
-            setEditError("Mileage cannot be negative.");
+        if (mileage.trim() === "" || !Number.isSafeInteger(Number(mileage)) || Number(mileage) < 0) {
+            setEditError("Please enter a valid mileage.");
             return;
         }
 
@@ -977,7 +980,7 @@ export default function VehicleCard({
                                         ? "Running predictive analysis..."
                                         : "Loading saved forecast..."}
                                 </div>
-                            ) : predictions.length > 0 ||
+                            ) : hasForecast || predictions.length > 0 ||
                             recentlyServiced.length > 0 ? (
                                 <div>
                                     <div className="mb-4 flex items-center justify-between border-b border-slate-200 pb-3">
@@ -1388,12 +1391,16 @@ export default function VehicleCard({
                                     Current Mileage (Miles)
                                 </label>
                                 <input
-                                    type="number"
-                                    min={0}
+                                    type="text"
+                                    inputMode="numeric"
+                                    pattern="[0-9]+"
                                     value={mileage}
-                                    onChange={(
-                                        event: ChangeEvent<HTMLInputElement>
-                                    ) => setMileage(Number(event.target.value))}
+                                    onChange={(event: ChangeEvent<HTMLInputElement>) => {
+                                        const value = event.target.value;
+                                        if (/^\d*$/.test(value)) {
+                                            setMileage(value.replace(/^0+(?=\d)/, ""));
+                                        }
+                                    }}
                                     className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none transition focus:border-[#001F3F] focus:ring-2 focus:ring-[#001F3F]/10"
                                     required
                                 />

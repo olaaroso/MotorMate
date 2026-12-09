@@ -29,6 +29,13 @@ import { createCarImage } from "@/lib/carImage";
 
 const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 
+interface ScheduledReplacement {
+    part: string;
+    detail: string;
+    status: string;
+    source?: string | null;
+}
+
 interface PredictionItem {
     part: string;
     probability: number;
@@ -46,6 +53,7 @@ interface ApiVehicle {
     climate_condition?: string;
     primary_usage?: string;
     has_in_depth_data?: boolean;
+    powertrain?: string;
 }
 
 interface VehicleDetails {
@@ -90,6 +98,9 @@ function MaintenanceHubContent() {
 
     const [recentlyServiced, setRecentlyServiced] = useState<{part: string; service_date: string; mileage: number}[]>([]);
     const [predictions, setPredictions] = useState<PredictionItem[]>([]);
+    const [scheduled, setScheduled] = useState<ScheduledReplacement[]>([]);
+    const [powertrain, setPowertrain] = useState("unknown");
+    const [hasForecast, setHasForecast] = useState(false);
     const [garageVehicles, setGarageVehicles] = useState<ApiVehicle[]>([]);
     const [vehicleDetails, setVehicleDetails] = useState<VehicleDetails | null>(null);
     const [recalls, setRecalls] = useState<RecallItem[]>([]);
@@ -182,6 +193,9 @@ function MaintenanceHubContent() {
 
                 const upcoming: PredictionItem[] = data.prediction?.upcoming_repairs || [];
                 setPredictions(upcoming);
+                setScheduled(data.prediction?.scheduled_replacements || []);
+                setPowertrain(data.prediction?.powertrain || thisCar?.powertrain || "unknown");
+                setHasForecast(Boolean(data.prediction));
                 setRecentlyServiced(data.prediction?.recently_serviced || []);
 
                 fetch(`https://api.nhtsa.gov/recalls/recallsByVehicle?make=${make}&model=${model}&modelYear=${year}`)
@@ -294,6 +308,9 @@ function MaintenanceHubContent() {
                         usage: data.questionnaire?.primary_usage || primaryUsage
                     }));
                     setPredictions(data.prediction?.upcoming_repairs || []);
+                    setScheduled(data.prediction?.scheduled_replacements || []);
+                    setPowertrain(data.prediction?.powertrain || "unknown");
+                    setHasForecast(Boolean(data.prediction));
                     setRecentlyServiced(data.prediction?.recently_serviced || []);
                 }
 
@@ -701,12 +718,25 @@ function MaintenanceHubContent() {
                                 {recentlyServiced.map(item => <div key={item.part} className="mt-3 text-sm text-emerald-900"><strong>{item.part}</strong> — {item.service_date} · {item.mileage.toLocaleString()} miles</div>)}
                             </div>
                         )}
+                        {powertrain !== "unknown" && <p className="text-sm font-semibold capitalize text-slate-600">Powertrain: {powertrain}</p>}
+                        {scheduled.length > 0 && (
+                            <div className="rounded-2xl border border-slate-200 bg-white p-5">
+                                <h2 className="text-xl font-bold text-[#001F3F]">Routine replacements</h2>
+                                <p className="mt-1 text-sm text-slate-500">Schedule-based guidance, not AI failure predictions.</p>
+                                {scheduled.map(item => <div key={item.part} className="mt-3 rounded-xl border border-slate-200 p-4">
+                                    <h3 className="font-semibold text-slate-900">{item.part}</h3>
+                                    <p className="text-sm text-slate-600">{item.detail}</p>
+                                    {item.source && <a href={item.source} target="_blank" rel="noreferrer" className="text-xs underline text-slate-500">Manufacturer schedule</a>}
+                                </div>)}
+                            </div>
+                        )}
+                        {powertrain === "electric" && <p className="text-sm text-slate-500">EV failure forecasts are limited to supported components; traction battery health is not predicted.</p>}
                         {predictions.length === 0 || predictions[0]?.part === "None expected soon" ? (
                             <div className="flex flex-col items-center justify-center rounded-2xl border border-emerald-200 bg-emerald-50 p-12 text-center shadow-sm">
                                 <CheckCircle size={48} className="text-emerald-500 mb-4" />
-                                <h2 className="text-2xl font-bold text-emerald-900">No immediate recommendations</h2>
+                                <h2 className="text-2xl font-bold text-emerald-900">{hasForecast ? "No immediate predicted repairs" : "No maintenance forecast yet"}</h2>
                                 <p className="mt-2 text-emerald-700 max-w-lg">
-                                    No outstanding recommendations from the current prediction and recorded service history. Continue routine inspections and manufacturer-recommended maintenance.
+                                    {hasForecast ? "No supported repair estimates exceed the current threshold after service history adjustment. This does not establish vehicle condition." : "Run diagnostics from your garage to generate a forecast."}
                                 </p>
                             </div>
                         ) : (

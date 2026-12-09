@@ -15,6 +15,7 @@ class Vehicle(BaseModel):
     vin: str = Field(..., description="String representation of the User's MongoDB _id")
     powertrain: str = "unknown"
     fuel_type: Optional[str] = None
+    secondary_fuel_type: Optional[str] = None
     electrification_level: Optional[str] = None
     make: Optional[str] = None
     model: Optional[str] = None
