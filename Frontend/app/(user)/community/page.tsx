@@ -295,7 +295,7 @@ export default function CommunityPage() {
       )}
 
       <section className="mt-8">
-        <div className="mb-5 flex items-end justify-between gap-4">
+        <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
           <div>
             <h2 className="text-xl font-bold text-[#001F3F]">
               {filtered ? "Matching Discussions" : "Latest Discussions"}

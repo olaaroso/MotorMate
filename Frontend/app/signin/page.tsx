@@ -108,7 +108,7 @@ export default function SigninPage() {
           </div>
 
           <div className="mb-12">
-            <h2 className="font-serif text-4xl font-normal">
+            <h2 className="text-4xl font-medium">
               Track your car&apos;s health.
             </h2>
 
@@ -121,9 +121,9 @@ export default function SigninPage() {
         </section>
 
         {/* RIGHT SIDE */}
-        <section className="flex min-h-screen items-center justify-center bg-white px-8 py-12">
+        <section className="flex min-h-screen items-center justify-center bg-white px-5 sm:px-8 py-12">
           <div className="w-full max-w-[560px]">
-            <h2 className="font-serif text-5xl font-normal text-black">
+            <h2 className="text-3xl font-semibold tracking-tight text-[#001F3F] sm:text-4xl">
               Welcome Back
             </h2>
 
@@ -148,7 +148,7 @@ export default function SigninPage() {
                     name="email"
                     type="email"
                     required
-                    className="h-[52px] w-full rounded-lg bg-[#D9D9D9] px-4 text-black outline-none transition focus:ring-2 focus:ring-[#001F3F]"
+                    className="h-[52px] w-full rounded-lg border border-slate-300 bg-slate-50 px-4 text-black outline-none transition focus:ring-2 focus:ring-[#001F3F]"
                 />
               </div>
 
@@ -162,7 +162,7 @@ export default function SigninPage() {
                     name="password"
                     type="password"
                     required
-                    className="h-[52px] w-full rounded-lg bg-[#D9D9D9] px-4 text-black outline-none transition focus:ring-2 focus:ring-[#001F3F]"
+                    className="h-[52px] w-full rounded-lg border border-slate-300 bg-slate-50 px-4 text-black outline-none transition focus:ring-2 focus:ring-[#001F3F]"
                 />
 
                 <div className="mt-2 flex justify-end">
@@ -185,7 +185,7 @@ export default function SigninPage() {
               <button
                   type="submit"
                   disabled={loading}
-                  className="mt-8 h-[54px] w-full rounded-lg bg-[#002C5A] text-2xl text-white shadow-lg transition hover:bg-[#00386f] disabled:cursor-not-allowed disabled:opacity-60"
+                  className="mt-8 h-[54px] w-full rounded-lg bg-[#002C5A] text-base font-semibold text-white transition hover:bg-[#00386f] disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {loading ? "Logging In..." : "Log In"}
               </button>
@@ -211,7 +211,7 @@ export default function SigninPage() {
         {/* DIRECT PASSWORD RESET MODAL */}
         {resetOpen && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-              <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+              <div className="viewport-panel w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
                 <h3 className="text-xl font-bold text-[#001F3F]">Reset Password</h3>
                 <p className="mt-1 text-sm text-gray-600">
                   Enter your account email to receive a password reset link.
@@ -227,7 +227,7 @@ export default function SigninPage() {
                         required
                         value={resetEmail}
                         onChange={(e) => setResetEmail(e.target.value)}
-                        className="mt-1 w-full rounded-lg border border-gray-300 px-3.5 py-2.5 text-sm text-black outline-none focus:border-[#001F3F]"
+                        className="mt-1 w-full rounded-lg border border-gray-300 px-3.5 py-2.5 text-base text-black outline-none focus:border-[#001F3F]"
                     />
                   </div>
 

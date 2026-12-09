@@ -6,14 +6,9 @@ import { useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
   Car,
-  CircleDollarSign,
-  Gauge,
   Hammer,
-  Loader2,
   MapPin,
   Package,
-  Plus,
-  ShieldCheck,
   Wrench,
 } from "lucide-react";
 import { onAuthStateChanged } from "firebase/auth";
@@ -21,7 +16,7 @@ import { doc, getDoc } from "firebase/firestore";
 
 import { auth, db } from "@/lib/firebase";
 import { createCarImage } from "@/lib/carImage";
-import StatCard from "@/components/StatCard";
+
 
 type DashboardVehicle = {
   id?: string;
@@ -31,7 +26,8 @@ type DashboardVehicle = {
   year: string;
   mileage: number;
   maintenance: string;
-  maintenanceDistance: string;
+  score: number;
+  forecast: "missing" | "failed" | "saved";
   estimatedCost: number | null;
   hasAlert: boolean;
 };
@@ -65,43 +61,40 @@ function titleCase(value: string) {
       .join(" ");
 }
 
-function getLikelihoodPercent(value: string) {
-  const parsed = Number(value.match(/\d+/)?.[0] ?? 0);
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
 export default function DashboardPage() {
   const [vehicles, setVehicles] = useState<DashboardVehicle[]>([]);
   const [loading, setLoading] = useState(true);
   const [displayName, setDisplayName] = useState("Mate");
 
+  const [garageFailed, setGarageFailed] = useState(false);
   useEffect(() => {
+    let request: AbortController | undefined;
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      request?.abort();
+      request = new AbortController();
+      const { signal } = request;
+      setGarageFailed(false);
+      setDisplayName("Mate");
+      setVehicles([]);
       if (!user) {
-        setVehicles([]);
         setLoading(false);
         return;
       }
 
-      try {
-        const userRef = doc(db, "users", user.uid);
-        const userSnapshot = await getDoc(userRef);
-
-        if (userSnapshot.exists() && userSnapshot.data().firstName) {
-          setDisplayName(userSnapshot.data().firstName);
-        } else {
-          setDisplayName(user.email?.split("@")[0] || "Mate");
+      setLoading(true);
+      async function loadName(uid: string, fallback: string) {
+        try {
+          const snapshot = await getDoc(doc(db, "users", uid));
+          if (!signal.aborted) setDisplayName(snapshot.data()?.firstName || fallback);
+        } catch {
+          if (!signal.aborted) setDisplayName(fallback);
         }
-      } catch (err) {
-        console.error("Failed to load user profile for dashboard:", err);
-        setDisplayName(user.email?.split("@")[0] || "Mate");
       }
+      void loadName(user.uid, user.email?.split("@")[0] || "Mate");
 
       try {
-        setLoading(true);
-
         const response = await authenticatedFetch(
-            `${apiUrl}/api/vin/vehicles/${user.uid}`
+            `${apiUrl}/api/vin/vehicles/${user.uid}`, { signal }
         );
 
         if (!response.ok) {
@@ -119,7 +112,8 @@ export default function DashboardPage() {
               const mileage = Number(car.current_mileage || 0);
 
               let maintenance = "No forecast yet";
-              let maintenanceDistance = "Prediction unavailable";
+              let score = 0;
+              let forecast: DashboardVehicle["forecast"] = "missing";
               let estimatedCost: number | null = null;
               let hasAlert = false;
 
@@ -128,44 +122,41 @@ export default function DashboardPage() {
                   const predictionResponse = await authenticatedFetch(
                       `${apiUrl}/api/predict/vehicle/${encodeURIComponent(
                           vehicleId
-                      )}?owner_id=${encodeURIComponent(user.uid)}`
+                      )}?owner_id=${encodeURIComponent(user.uid)}`, { signal }
                   );
 
-                  if (predictionResponse.ok) {
-                    const predictionData = await predictionResponse.json();
-                    const savedPrediction = predictionData.prediction;
-                    const upcoming: PredictionItem[] =
-                        savedPrediction?.upcoming_repairs || [];
-                    const recentlyServiced: unknown[] =
-                        savedPrediction?.recently_serviced || [];
-                    const topPrediction = upcoming[0];
-
-                    if (topPrediction) {
-                      if (topPrediction.part === "None expected soon") {
-                        maintenance = "None required";
-                        maintenanceDistance = "Optimal condition";
-                        estimatedCost = 0;
-                      } else {
-                        maintenance = topPrediction.part;
-                        maintenanceDistance = `${Math.round(
-                            topPrediction.probability * 100
-                        )}% likelihood`;
-                        estimatedCost = Number(
-                            topPrediction.estimated_cost || 0
-                        );
-                        hasAlert = true;
-                      }
-                    } else if (savedPrediction) {
-                      maintenance =
-                          recentlyServiced.length > 0
-                              ? "Recently serviced"
-                              : "None required";
-                      maintenanceDistance = "Optimal condition";
-                      estimatedCost = null;
+                  if (!predictionResponse.ok) throw new Error("Prediction request failed");
+                  const predictionData = await predictionResponse.json();
+                  const savedPrediction = predictionData.prediction;
+                  if (savedPrediction) forecast = "saved";
+                  const upcoming: PredictionItem[] =
+                      savedPrediction?.upcoming_repairs || [];
+                  const recentlyServiced: unknown[] =
+                      savedPrediction?.recently_serviced || [];
+                  const topPrediction = upcoming[0];
+                  if (topPrediction) {
+                    if (topPrediction.part === "None expected soon") {
+                      maintenance = "No current alerts";
+                      estimatedCost = 0;
+                    } else {
+                      maintenance = topPrediction.part;
+                      score = Math.round(topPrediction.probability * 100);
+                      estimatedCost = Number(
+                          topPrediction.estimated_cost || 0
+                      );
+                      hasAlert = true;
                     }
+                  } else if (savedPrediction) {
+                    maintenance =
+                        recentlyServiced.length > 0
+                            ? "Recently serviced"
+                            : "No current alerts";
+                    estimatedCost = null;
                   }
                 } catch (error) {
-                  console.warn("Dashboard prediction unavailable:", error);
+                  if (signal.aborted) throw error;
+                  forecast = "failed";
+                  maintenance = "Couldn’t load prediction";
                 }
               }
 
@@ -177,23 +168,29 @@ export default function DashboardPage() {
                 year,
                 mileage,
                 maintenance,
-                maintenanceDistance,
+                forecast,
+                score,
                 estimatedCost,
                 hasAlert,
               };
             })
         );
 
-        setVehicles(loadedVehicles);
+        if (!signal.aborted) setVehicles(loadedVehicles);
       } catch (error) {
+        if (signal.aborted) return;
+        setGarageFailed(true);
         console.error("Failed to load dashboard:", error);
         setVehicles([]);
       } finally {
-        setLoading(false);
+        if (!signal.aborted) setLoading(false);
       }
     });
 
-    return unsubscribe;
+    return () => {
+      request?.abort();
+      unsubscribe();
+    };
   }, []);
 
   const maintenanceAlerts = useMemo(
@@ -217,433 +214,123 @@ export default function DashboardPage() {
     return sorted.slice(0, 2);
   }, [vehicles]);
 
-  return (
-      <div className="mx-auto max-w-7xl px-5 py-7 sm:px-8 sm:py-9">
-        <section className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <h1 className="text-3xl font-bold text-[#001F3F]">
-              Welcome back, <span className="capitalize">{displayName}</span>
-            </h1>
-
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500 sm:text-base">
-              See what needs attention, check your garage, and jump into
-              the next step!
-            </p>
-          </div>
-
-          <div className="flex flex-wrap gap-3">
-            <Link
-                href="/mechanics"
-                className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50"
-            >
-              <MapPin size={17} />
-              Find a Mechanic
-            </Link>
-
-            <Link
-                href="/garage"
-                className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#001F3F] px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-[#003366]"
-            >
-              <Car size={17} />
-              Open Garage
-            </Link>
-          </div>
-        </section>
-
-        <section className="mt-8 grid grid-cols-1 gap-4 md:grid-cols-3">
-          <StatCard
-              title="Vehicles in Garage"
-              value={loading ? "—" : vehicles.length}
-              icon={Car}
-              helper="Saved vehicles"
-              tone="blue"
-          />
-
-          <StatCard
-              title="Maintenance Alerts"
-              value={loading ? "—" : maintenanceAlerts.length}
-              icon={Wrench}
-              helper={
-                maintenanceAlerts.length
-                    ? "Pending alerts"
-                    : "Nothing urgent"
-              }
-              tone={maintenanceAlerts.length ? "amber" : "green"}
-          />
-
-          <StatCard
-              title="Estimated Repairs"
-              value={
-                loading
-                    ? "—"
-                    : estimatedRepairs > 0
-                        ? `$${estimatedRepairs.toLocaleString()}`
-                        : "$0"
-              }
-              icon={CircleDollarSign}
-              helper="Based on current predictions"
-              tone="slate"
-          />
-        </section>
-
-        <section className="mt-7 grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(320px,0.8fr)]">
-          <div className="rounded-2xl border border-slate-200 bg-white shadow-[0_8px_30px_rgba(15,23,42,0.04)]">
-            <div className="flex items-center justify-between border-b border-slate-100 px-6 py-5">
-              <div>
-                <p className="text-sm font-semibold text-slate-950">
-                  Your Garage
-                </p>
-                <p className="mt-1 text-xs text-slate-500">
-                  A quick view of your vehicles and active alerts.
-                </p>
-              </div>
-
-              <Link
-                  href="/garage"
-                  className="inline-flex items-center gap-2 text-sm font-semibold text-[#001F3F]"
-              >
-                View Garage
-                <ArrowRight size={16} />
-              </Link>
-            </div>
-
-            <div className="p-5">
-              {loading ? (
-                  <div className="flex min-h-64 items-center justify-center">
-                    <div className="flex items-center gap-3 text-sm text-slate-500">
-                      <Loader2 size={18} className="animate-spin" />
-                      Loading your vehicles...
-                    </div>
-                  </div>
-              ) : vehicles.length === 0 ? (
-                  <div className="flex min-h-64 flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50 px-6 text-center">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-white text-[#001F3F] shadow-sm">
-                      <Car size={22} />
-                    </div>
-                    <h3 className="mt-4 font-semibold text-slate-950">
-                      Your garage is empty
-                    </h3>
-                    <p className="mt-1 max-w-sm text-sm leading-6 text-slate-500">
-                      Add a vehicle to start tracking mileage and maintenance.
-                    </p>
-                    <Link
-                        href="/garage"
-                        className="mt-5 inline-flex items-center gap-2 rounded-lg bg-[#001F3F] px-4 py-2.5 text-sm font-semibold text-white"
-                    >
-                      <Plus size={16} />
-                      Add your first vehicle
-                    </Link>
-                  </div>
-              ) : (
-                  <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                    {previewVehicles.map((vehicle) => (
-                        <VehiclePreviewCard
-                            key={
-                                vehicle.id ||
-                                `${vehicle.year}-${vehicle.make}-${vehicle.model}`
-                            }
-                            vehicle={vehicle}
-                        />
-                    ))}
-                  </div>
-              )}
-            </div>
-          </div>
-
-          <div className="space-y-6">
-            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-[0_8px_30px_rgba(15,23,42,0.04)]">
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#001F3F]/6 text-[#001F3F]">
-                  <Gauge size={19} />
-                </div>
-                <div>
-                  <p className="font-semibold text-slate-950">
-                    Quick Actions
-                  </p>
-                  <p className="text-xs text-slate-500">
-                    Get where you need to go.
-                  </p>
-                </div>
-              </div>
-
-              <div className="mt-5 space-y-2">
-                <QuickAction
-                    href="/mechanics"
-                    icon={MapPin}
-                    title="Find a mechanic"
-                    description="Compare local repair options"
-                />
-                <QuickAction
-                    href="/tooldrop"
-                    icon={Hammer}
-                    title="Browse ToolDrop"
-                    description="Find tools for your next DIY job"
-                />
-                <QuickAction
-                    href="/rentals"
-                    icon={Package}
-                    title="My rentals"
-                    description="Track current and past reservations"
-                />
-              </div>
-            </div>
-
-            <div className="overflow-hidden rounded-2xl bg-[#001F3F] p-6 text-white shadow-[0_14px_40px_rgba(0,31,63,0.18)]">
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10">
-                <ShieldCheck size={21} />
-              </div>
-
-              <h2 className="mt-5 text-lg font-semibold">
-                Keep your vehicle history organized
-              </h2>
-
-              <p className="mt-2 text-sm leading-6 text-white/70">
-                Maintenance records, mileage, and upcoming service can all
-                live in one place as your MotorMate profile grows.
-              </p>
-
-              <Link
-                  href="/garage"
-                  className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-white"
-              >
-                Manage your garage
-                <ArrowRight size={16} />
-              </Link>
-            </div>
-          </div>
-        </section>
-
-        <section className="mt-7 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.45fr)_minmax(300px,0.55fr)]">
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-[0_8px_30px_rgba(15,23,42,0.04)]">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <h2 className="text-lg font-semibold text-slate-950">
-                  Pending Maintenance
-                </h2>
-                <p className="mt-1 text-sm text-slate-500">
-                  Maintenance items surfaced from your saved vehicles.
-                </p>
-              </div>
-
-              <Link
-                  href="/maintenance"
-                  className="text-sm font-semibold text-[#001F3F]"
-              >
-                View all
-              </Link>
-            </div>
-
-            <div className="mt-5 space-y-3">
-              {loading ? (
-                  <div className="rounded-xl border border-slate-200 p-4 text-sm text-slate-500">
-                    Loading maintenance...
-                  </div>
-              ) : maintenanceAlerts.length ? (
-                  maintenanceAlerts.slice(0, 3).map((vehicle) => {
-                    const likelihood = getLikelihoodPercent(
-                        vehicle.maintenanceDistance
-                    );
-
-                    return (
-                        <div
-                            key={`maintenance-${vehicle.id}`}
-                            className="flex flex-col gap-4 rounded-xl border border-slate-200 p-4 sm:flex-row sm:items-center sm:justify-between"
-                        >
-                          <div className="flex items-center gap-4">
-                            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
-                              <Wrench size={18} />
-                            </div>
-                            <div>
-                              <p className="font-semibold text-slate-900">
-                                {vehicle.maintenance}
-                              </p>
-                              <p className="mt-0.5 text-sm text-slate-500">
-                                {vehicle.year} {vehicle.make} {vehicle.model}
-                              </p>
-                            </div>
-                          </div>
-
-                          <div className="sm:text-right">
-                            <p className="text-sm font-semibold text-amber-700">
-                              {likelihood}% likelihood
-                            </p>
-                            <p className="mt-0.5 text-xs text-slate-500">
-                              {vehicle.estimatedCost !== null
-                                  ? `Estimated $${vehicle.estimatedCost}`
-                                  : "Cost unavailable"}
-                            </p>
-                          </div>
-                        </div>
-                    );
-                  })
-              ) : (
-                  <div className="rounded-xl border border-emerald-100 bg-emerald-50/60 p-4">
-                    <p className="font-medium text-emerald-900">
-                      Nothing urgent right now
-                    </p>
-                    <p className="mt-1 text-sm text-emerald-700">
-                      New maintenance predictions will appear here when available.
-                    </p>
-                  </div>
-              )}
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-[0_8px_30px_rgba(15,23,42,0.04)]">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-sky-50 text-[#001F3F]">
-              <MapPin size={21} />
-            </div>
-
-            <h2 className="mt-5 text-lg font-semibold text-slate-950">
-              Need professional help?
-            </h2>
-
-            <p className="mt-2 text-sm leading-6 text-slate-500">
-              Compare local mechanics, service options, and repair
-              estimates when you would rather leave the work to a pro.
-            </p>
-
-            <Link
-                href="/mechanics"
-                className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#001F3F] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#003366]"
-            >
-              Search Mechanics
-              <ArrowRight size={16} />
-            </Link>
-          </div>
-        </section>
-      </div>
-  );
-}
-
-function VehiclePreviewCard({
-                              vehicle,
-                            }: {
-  vehicle: DashboardVehicle;
-}) {
-  const [imageFailed, setImageFailed] = useState(false);
-  const likelihood = getLikelihoodPercent(vehicle.maintenanceDistance);
-
-  const likelihoodClass =
-      likelihood >= 75
-          ? "bg-red-50 text-red-700"
-          : likelihood >= 60
-              ? "bg-amber-50 text-amber-700"
-              : "bg-emerald-50 text-emerald-700";
+  const saved = vehicles.filter(vehicle => vehicle.forecast === "saved").length;
+  const actions = [
+    { href: "/mechanics", title: "Find a mechanic", icon: MapPin },
+    { href: "/tooldrop", title: "Browse ToolDrop", icon: Hammer },
+    { href: "/rentals", title: "My rentals", icon: Package },
+  ];
 
   return (
-      <article className="group overflow-hidden rounded-2xl border border-slate-200 bg-white transition hover:-translate-y-0.5 hover:shadow-lg">
-        <div className="relative h-40 overflow-hidden bg-linear-to-br from-slate-100 to-slate-50">
-          {!imageFailed ? (
-              <>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                    src={createCarImage(
-                        vehicle.make,
-                        vehicle.model,
-                        vehicle.year
-                    )}
-                    alt={`${vehicle.year} ${vehicle.make} ${vehicle.model}`}
-                    className="h-full w-full object-contain p-3 transition duration-300 group-hover:scale-[1.03]"
-                    onError={() => setImageFailed(true)}
-                />
-              </>
+    <div className="mx-auto max-w-7xl px-4 py-5 sm:px-7 sm:py-8">
+      <h1 className="mb-5 text-2xl font-semibold tracking-tight text-[#001F3F] sm:text-3xl">
+        Welcome back, <span className="capitalize">{displayName}</span>
+      </h1>
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_16rem]">
+        <section aria-label="Your garage" aria-busy={loading} className="min-w-0">
+          {loading ? (
+            <p role="status">Loading your vehicles…</p>
+          ) : garageFailed ? (
+            <p role="alert" className="text-red-800">Couldn’t load your garage. Refresh to retry.</p>
+          ) : vehicles.length === 0 ? (
+            <Link href="/garage" className="inline-flex min-h-12 items-center rounded-lg bg-[#001F3F] px-4 text-white">
+              Add your first vehicle
+            </Link>
           ) : (
-              <div className="flex h-full items-center justify-center text-slate-300">
-                <Car size={42} />
+            <>
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,21rem),1fr))] gap-4">
+                {previewVehicles.map(vehicle => (
+                  <VehiclePreviewCard key={vehicle.id || vehicle.vin || [vehicle.year, vehicle.make, vehicle.model].join("-")} vehicle={vehicle} />
+                ))}
               </div>
-          )}
-
-          <div className="absolute left-3 top-3 rounded-full border border-white/70 bg-white/90 px-2.5 py-1 text-xs font-semibold text-slate-700 shadow-sm backdrop-blur">
-            {vehicle.year}
-          </div>
-        </div>
-
-        <div className="p-5">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h3 className="text-lg font-semibold text-slate-950">
-                {vehicle.make} {vehicle.model}
-              </h3>
-              <p className="mt-1 text-sm text-slate-500">
-                {vehicle.mileage.toLocaleString()} miles
-              </p>
-            </div>
-
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
-              <Car size={17} />
-            </div>
-          </div>
-
-          <div className="mt-5 border-t border-slate-100 pt-4">
-            <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
-              Pending maintenance
-            </p>
-
-            <div className="mt-2 flex items-center justify-between gap-3">
-              <p className="truncate text-sm font-semibold text-slate-800">
-                {vehicle.maintenance}
-              </p>
-
-              {vehicle.hasAlert && likelihood > 0 ? (
-                  <span
-                      className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${likelihoodClass}`}
-                  >
-                {likelihood}%
-              </span>
-              ) : (
-                  <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">
-                {vehicle.maintenanceDistance === "Optimal condition"
-                    ? "Clear"
-                    : "N/A"}
-              </span>
+              <dl className="mt-5 grid grid-cols-3 divide-x divide-slate-300 border-y border-slate-300 py-4 text-center tabular-nums">
+                {[
+                  ["Vehicles", vehicles.length],
+                  ["Alerts", saved ? maintenanceAlerts.length : "—"],
+                  ["Est. repairs", saved ? `$${estimatedRepairs.toLocaleString()}` : "—"],
+                ].map(([label, value]) => (
+                  <div key={label} className="px-1">
+                    <dt className="text-xs font-medium text-slate-600 sm:text-sm">{label}</dt>
+                    <dd className="mt-1 text-lg font-semibold sm:text-xl">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+              {saved < vehicles.length && (
+                <p className="mt-2 text-sm text-slate-600">
+                  Estimates include {saved} of {vehicles.length} vehicles.
+                  {vehicles.some(v => v.forecast === "failed") && " Some predictions failed to load."}
+                  {vehicles.some(v => v.forecast === "missing") && " Some vehicles have no saved report."}
+                </p>
               )}
-            </div>
+            </>
+          )}
+          <div className="mt-2 flex flex-wrap justify-between gap-x-3 text-sm font-semibold">
+            <Link className="inline-flex min-h-11 items-center" href="/garage">Open Garage →</Link>
+            <Link className="inline-flex min-h-11 items-center" href="/maintenance">All maintenance →</Link>
           </div>
-
-          <Link
-              href="/garage"
-              className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-800 transition hover:bg-slate-200"
-          >
-            View vehicle
-            <ArrowRight size={15} />
-          </Link>
-        </div>
-      </article>
+        </section>
+        <nav aria-label="Quick actions" className="divide-y divide-slate-200">
+          {actions.map(({ href, title, icon: Icon }) => (
+            <Link key={href} href={href} className="flex min-h-14 items-center gap-3 font-medium hover:underline">
+              <Icon size={19} />{title}<ArrowRight className="ml-auto" size={16} />
+            </Link>
+          ))}
+        </nav>
+      </div>
+      {maintenanceAlerts.length > previewVehicles.length && (
+        <section className="mt-6">
+          <h2 className="font-semibold">More maintenance alerts</h2>
+          {maintenanceAlerts.filter(v => !previewVehicles.includes(v)).map(vehicle => (
+            <Link key={vehicle.id} href={reportLink(vehicle)} className="flex flex-wrap justify-between gap-2 border-b border-slate-200 py-4">
+              <span>{vehicle.year} {vehicle.make} {vehicle.model} · {vehicle.maintenance}</span>
+              <span>Model score {vehicle.score}% · Est. ${vehicle.estimatedCost} →</span>
+            </Link>
+          ))}
+        </section>
+      )}
+    </div>
   );
 }
 
-function QuickAction({
-                       href,
-                       icon: Icon,
-                       title,
-                       description,
-                     }: {
-  href: string;
-  icon: React.ElementType;
-  title: string;
-  description: string;
-}) {
+function reportLink(vehicle: DashboardVehicle) {
+  return vehicle.id ? `/maintenance?vehicle=${encodeURIComponent(vehicle.id)}` : "/maintenance";
+}
+
+function VehiclePreviewCard({ vehicle }: { vehicle: DashboardVehicle }) {
+  const [imageFailed, setImageFailed] = useState(false);
+  const tone = vehicle.score >= 75 ? "text-red-800" : vehicle.score >= 60 ? "text-amber-800" : "text-emerald-800";
+
   return (
-      <Link
-          href={href}
-          className="group flex items-center gap-3 rounded-xl border border-transparent p-3 transition hover:border-slate-200 hover:bg-slate-50"
-      >
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-[#001F3F] transition group-hover:bg-[#001F3F] group-hover:text-white">
-          <Icon size={18} />
+    <article className="flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <h2 className="text-lg font-semibold leading-tight sm:text-xl">{vehicle.year} {vehicle.make} {vehicle.model}</h2>
+          <p className="mt-1 text-sm tabular-nums text-slate-600">{vehicle.mileage.toLocaleString()} miles</p>
         </div>
-
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-slate-900">{title}</p>
-          <p className="mt-0.5 truncate text-xs text-slate-500">
-            {description}
+        {imageFailed ? <Car size={36} aria-hidden="true" /> : (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={createCarImage(vehicle.make, vehicle.model, vehicle.year)} alt=""
+            width={152} height={90} className="h-16 w-1/3 object-contain sm:h-24 sm:max-w-48"
+            onError={() => setImageFailed(true)} />
+        )}
+      </div>
+      <div className="my-4 flex-1 border-t border-slate-200 pt-4">
+        <p className="flex items-center gap-2 font-medium">
+          <Wrench size={17} className="shrink-0" />
+          {vehicle.hasAlert && "Predicted service · "}{vehicle.maintenance}
+        </p>
+        {vehicle.hasAlert && (
+          <p className="mt-2 text-sm tabular-nums text-slate-600">
+            <span className={tone}>Model score {vehicle.score}%</span> · Estimated ${vehicle.estimatedCost}
           </p>
-        </div>
-
-        <ArrowRight
-            size={16}
-            className="text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-slate-500"
-        />
-      </Link>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-x-4 text-sm font-semibold">
+        <Link className="inline-flex min-h-11 items-center rounded-lg bg-[#001F3F] px-3 text-white" href={reportLink(vehicle)}>
+          {vehicle.forecast === "saved" ? "View report" : "Open maintenance"}
+        </Link>
+        <Link className="inline-flex min-h-11 items-center" href="/garage">View vehicle</Link>
+      </div>
+    </article>
   );
 }

@@ -449,7 +449,7 @@ function AppointmentsContent() {
         </button>
       </section>
 
-      <section className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="mt-6 grid grid-cols-2 gap-2 sm:gap-4 xl:grid-cols-4">
         <StatCard
           title="Pending"
           value={counts.pending}

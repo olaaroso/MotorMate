@@ -314,7 +314,7 @@ export default function FindMechanicsPage() {
       </section>
 
       <section className="mt-9">
-        <div className="mb-5 flex items-end justify-between gap-4">
+        <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
           <div>
             <h2 className="text-xl font-bold text-[#001F3F]">
               {appliedZip ? `Mechanics Near ${appliedZip}` : "Available Repair Shops"}

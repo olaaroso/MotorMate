@@ -492,7 +492,7 @@ export default function MyRentalsPage() {
     ];
 
     return (
-        <div className="mx-auto max-w-7xl p-8">
+        <div className="mx-auto max-w-7xl p-4 sm:p-8">
             <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
                     <p className="text-sm font-semibold uppercase tracking-wider text-blue-600">
@@ -583,7 +583,7 @@ export default function MyRentalsPage() {
                         role="dialog"
                         aria-modal="true"
                         aria-labelledby="cancel-title"
-                        className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl"
+                        className="viewport-panel w-full max-w-md rounded-2xl bg-white p-6 shadow-xl"
                     >
                         <div className="flex items-center gap-2 text-red-700">
                             <AlertTriangle />

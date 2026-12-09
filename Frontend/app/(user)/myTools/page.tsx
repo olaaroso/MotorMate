@@ -2111,7 +2111,7 @@ export default function MyToolsPage() {
 
         {deletingTool && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
-              <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+              <div className="viewport-panel w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
                 <div className="flex h-12 w-12 items-center justify-center rounded-full bg-red-50 text-red-600">
                   <Trash2 size={22} />
                 </div>

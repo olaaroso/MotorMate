@@ -749,7 +749,7 @@ export default function VehicleCard({
                                 </div>
                             </div>
 
-                            <div className="flex shrink-0 items-center gap-2">
+                            <div className="flex shrink-0 flex-wrap items-center gap-2">
                                 <button
                                     type="button"
                                     onClick={handleRunDiagnostics}
@@ -1314,7 +1314,7 @@ export default function VehicleCard({
 
             {isEditing && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
-                    <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
+                    <div className="max-h-[calc(100dvh_-_2rem)] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
                         <div className="flex items-start justify-between gap-4 border-b border-slate-100 pb-4">
                             <div>
                                 <h3 className="text-lg font-semibold text-slate-900">
@@ -1591,7 +1591,7 @@ export default function VehicleCard({
 
             {deleteOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
-                    <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+                    <div className="viewport-panel w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
                         <div className="flex h-12 w-12 items-center justify-center rounded-full bg-red-50 text-red-600">
                             <Trash2 size={21} />
                         </div>

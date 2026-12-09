@@ -485,7 +485,7 @@ export default function RentalExtensionControls({ rental, onUpdated }: Props) {
         {/* EXTENSION CHARGE AUTHORIZATION POPOUT MODAL */}
         {confirmModalOpen && addedCost !== null && availability && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
-              <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+              <div className="viewport-panel w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
                 <div className="flex items-start justify-between border-b border-slate-100 pb-4">
                   <div>
                     <p className="text-xs font-bold uppercase tracking-wider text-blue-600">

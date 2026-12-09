@@ -18,8 +18,8 @@ export default function LandingPage() {
   return (
     <main className="min-h-screen bg-white font-sans text-slate-900">
       <header className="border-b border-slate-200 bg-white">
-        <nav aria-label="Main navigation" className="mx-auto flex min-h-20 max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-8">
-          <Link href="/landingPage" className="inline-flex items-center gap-2 text-xl font-bold tracking-tight text-[#001F3F] sm:text-2xl">
+        <nav aria-label="Main navigation" className="mx-auto flex min-h-16 max-w-7xl flex-wrap items-center justify-between gap-2 px-3 py-2 sm:min-h-20 sm:px-8">
+          <Link href="/landingPage" className="inline-flex items-center gap-1 text-base font-bold tracking-tight sm:gap-2 text-[#001F3F] sm:text-2xl">
             <span className="grid size-9 place-items-center rounded-xl bg-[#001F3F] text-white"><Car size={22} aria-hidden="true" /></span>MotorMate
           </Link>
           <div className="hidden items-center gap-8 text-sm font-medium text-slate-600 md:flex">
@@ -37,7 +37,7 @@ export default function LandingPage() {
         <div className="relative mx-auto grid max-w-7xl items-center gap-9 px-5 py-12 sm:px-8 sm:py-20 lg:grid-cols-2 lg:gap-14 lg:py-20">
           <div className="min-w-0">
             <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-medium text-blue-100"><ShieldCheck size={15} /> Smarter vehicle ownership</span>
-            <h1 className="mt-6 text-[clamp(2.6rem,6vw,4.8rem)] font-bold leading-[1.05] tracking-tight">Own the road.<br /><span className="bg-gradient-to-r from-blue-100 via-sky-300 to-blue-200 bg-clip-text text-transparent">Not the worry.</span></h1>
+            <h1 className="mt-6 text-[clamp(2rem,8vw,4.8rem)] font-bold leading-[1.05] tracking-tight">Own the road.<br /><span className="text-sky-200">Not the worry.</span></h1>
             <p className="mt-6 max-w-lg text-base leading-7 text-slate-200 sm:text-lg">Know what your car needs before your next repair. Manage your garage, discover maintenance insights, rent tools and connect with mechanics — all in one place.</p>
             <div className="mt-8 flex flex-col gap-3 min-[420px]:flex-row">
               <Link href="/signup" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-white px-6 py-3 font-semibold text-[#001F3F] transition hover:bg-blue-50">Get started <ArrowRight size={18} /></Link>

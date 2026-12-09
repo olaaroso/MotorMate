@@ -748,7 +748,7 @@ function PaymentsHubContent() {
                     >
                         <div
                             id="printable-receipt"
-                            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl"
+                            className="max-h-[calc(100dvh_-_2rem)] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl"
                         >
                             <div className="flex items-start justify-between border-b border-slate-100 pb-4">
                                 <div>
