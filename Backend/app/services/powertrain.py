@@ -8,10 +8,10 @@ def classify_powertrain(data):
     secondary = str(data.get("FuelTypeSecondary") or "").strip().lower()
     level = str(data.get("ElectrificationLevel") or "").strip().lower()
     make = str(data.get("Make") or data.get("make") or "").strip().lower()
-    if "hybrid" in level or "phev" in level or "hev" == level:
-        return "hybrid"
     if "fuel cell" in level or "fcev" in level or "hydrogen" in fuel:
         return "unknown"
+    if "hybrid" in level or "phev" in level or "hev" == level:
+        return "hybrid"
     if "battery electric" in level or level == "bev":
         return "electric"
     if "electric" in fuel and any(x in secondary for x in ("gasoline", "diesel")):
@@ -31,6 +31,7 @@ def classify_powertrain(data):
 
 def decoded_fields(data):
     return {"powertrain": classify_powertrain(data),
+            "powertrain_source": "vin",
             "fuel_type": data.get("FuelTypePrimary") or None,
             "secondary_fuel_type": data.get("FuelTypeSecondary") or None,
             "electrification_level": data.get("ElectrificationLevel") or None}
@@ -59,17 +60,20 @@ async def resolve_powertrain(vehicle, collection=None, decoded=None):
 
 
 def compatible_repairs(repairs, powertrain, fuel_type=None):
-    """Exclude unsupported parts, not invent EV-specific failure probabilities."""
-    excluded = set()
-    if powertrain == "electric":
-        excluded = {"spark plugs", "timing belt", "alternator", "transmission fluid flush"}
-    elif powertrain == "diesel":
-        excluded = {"spark plugs"}
-    elif powertrain == "hybrid":
-        # Hybrid designs vary; don't recommend a conventional alternator or flush blindly.
-        excluded = {"alternator", "transmission fluid flush", "timing belt"}
-        if "gasoline" not in str(fuel_type or "").lower() or "diesel" in str(fuel_type or "").lower():
-            excluded.add("spark plugs")
-    elif powertrain == "unknown":
-        excluded = {"spark plugs", "timing belt", "alternator", "transmission fluid flush"}
-    return [r for r in repairs if str(r.get("part", "")).strip().lower() not in excluded]
+    from app.services.component_catalog import prediction_allowed
+    return [r for r in repairs if prediction_allowed(r.get("part"), powertrain, fuel_type)]
+
+
+MANUAL_SELECTIONS = {
+    "unknown": ("unknown", None), "electric": ("electric", "Electric"),
+    "gasoline": ("gasoline", "Gasoline"), "diesel": ("diesel", "Diesel"),
+    "hybrid": ("hybrid", None), "hybrid_gasoline": ("hybrid", "Gasoline"),
+    "hybrid_diesel": ("hybrid", "Diesel"),
+}
+
+
+def manual_fields(selection):
+    kind, fuel = MANUAL_SELECTIONS[selection]
+    return {"powertrain": kind, "fuel_type": fuel,
+            "secondary_fuel_type": "Electric" if kind == "hybrid" and fuel else None,
+            "electrification_level": None, "powertrain_source": "manual"}

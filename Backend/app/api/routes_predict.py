@@ -270,8 +270,13 @@ async def get_vehicle_prediction(
     if vehicle is None:
         raise HTTPException(status_code=404, detail="Vehicle not found.")
 
+    powertrain = await resolve_powertrain(vehicle, db_instance.db["vehicles"])
     return {
         "vehicle_id": vehicle_id,
+        "powertrain": powertrain,
+        "fuel_type": vehicle.get("fuel_type"),
+        "secondary_fuel_type": vehicle.get("secondary_fuel_type"),
+        "powertrain_source": vehicle.get("powertrain_source"),
         "model_profile": vehicle.get("maintenance_model_profile"),
         "questionnaire": saved_questionnaire(vehicle),
         "prediction": await history_adjusted_prediction(

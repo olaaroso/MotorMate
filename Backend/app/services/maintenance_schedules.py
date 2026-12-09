@@ -4,18 +4,24 @@ from datetime import date
 TESLA_SOURCE = "https://www.tesla.com/support/vehicle-maintenance"
 
 def scheduled_replacements(vehicle, records, today=None):
-    from app.services.maintenance_history import part_matches, mechanic_replaced
+    from app.services.maintenance_history import part_matches, mechanic_replaced, normalize
     today = today or date.today()
     make = str(vehicle.get('make') or '').strip().lower()
     model = str(vehicle.get('model') or '').strip().lower()
     # Only publish numeric intervals verified for this model family.
     rules = {'Cabin Air Filter': 2, 'Windshield Wiper Blades': 1} if make == 'tesla' and model == 'model 3' else {}
     result = []
-    for part in ('Cabin Air Filter', 'Windshield Wiper Blades'):
+    parts = ['Cabin Air Filter', 'Windshield Wiper Blades']
+    if vehicle.get('powertrain') in ('gasoline', 'diesel', 'hybrid'):
+        parts += ['Engine Oil and Filter', 'Engine Air Filter']
+    for part in parts:
         years = rules.get(part)
         dates = []
         for record in records:
-            if not (record.get('record_type') == 'part_replacement' and part_matches(record.get('part_name'), part, fuzzy=True) or mechanic_replaced(record, part)):
+            title = normalize(record.get('title'))
+            manual_task = (record.get('source') != 'mechanic_service_request' and record.get('record_type') == 'maintenance'
+                           and ('replacement' in title.split() or 'change' in title.split()) and part_matches(title, part))
+            if not (record.get('record_type') == 'part_replacement' and part_matches(record.get('part_name'), part, fuzzy=True) or mechanic_replaced(record, part) or manual_task):
                 continue
             try:
                 done = date.fromisoformat(record['service_date'])
@@ -39,6 +45,8 @@ def scheduled_replacements(vehicle, records, today=None):
         else:
             # Do not claim a universal interval or a due date for an unverified model.
             detail = 'Replacement interval varies by vehicle. Follow your owner’s manual.'
+            if last:
+                detail += f' Last recorded replacement: {last.isoformat()}.'
             status = 'interval_unknown'
         result.append({'part': part, 'status': status, 'detail': detail, 'last_service': last.isoformat() if last else None, 'source': TESLA_SOURCE if years else None})
     return result

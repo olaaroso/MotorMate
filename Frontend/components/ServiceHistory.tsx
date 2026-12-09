@@ -1,4 +1,6 @@
 import { authenticatedFetch } from "@/lib/authenticatedFetch";
+import { createPortal } from "react-dom";
+import PartReplacementPicker from "@/components/PartReplacementPicker";
 import {
   useCallback,
   useEffect,
@@ -59,6 +61,7 @@ type ServiceHistoryProps = {
   vehicleId: string;
   ownerId?: string;
   vehicleName: string;
+  powertrain?: string;
   currentMileage: number;
 
   onSummaryChange: (summary: ServiceHistorySummary) => void;
@@ -114,7 +117,7 @@ async function responseError(response: Response, fallback: string) {
 async function fetchServiceRecords(
   vehicleId: string,
   ownerId: string
-): Promise<ServiceRecord[]> {
+): Promise<{records: ServiceRecord[]; suggestedParts: string[]; powertrain: string}> {
   const response = await authenticatedFetch(
     `${apiUrl}/api/service-history/vehicle/${vehicleId}?owner_id=${encodeURIComponent(
       ownerId
@@ -128,7 +131,7 @@ async function fetchServiceRecords(
   }
 
   const data = await response.json();
-  return Array.isArray(data.records) ? data.records : [];
+  return {records: Array.isArray(data.records) ? data.records : [], suggestedParts: Array.isArray(data.suggested_parts) ? data.suggested_parts : [], powertrain: data.powertrain || "unknown"};
 }
 
 export default function ServiceHistory({
@@ -136,6 +139,7 @@ export default function ServiceHistory({
   vehicleId,
   ownerId,
   vehicleName,
+  powertrain,
   currentMileage,
   onSummaryChange,
   onMileageUpdated,
@@ -144,6 +148,8 @@ export default function ServiceHistory({
   const resolvedOwnerId = ownerId || auth.currentUser?.uid || "";
 
   const [records, setRecords] = useState<ServiceRecord[]>([]);
+  const [suggestedParts, setSuggestedParts] = useState<string[]>([]);
+  const [effectivePowertrain, setEffectivePowertrain] = useState(powertrain || "unknown");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
@@ -157,6 +163,25 @@ export default function ServiceHistory({
   const [form, setForm] = useState<ServiceForm>(() =>
     createEmptyForm(currentMileage)
   );
+
+  // Lock the garage page while either service dialog is open.
+  useEffect(() => {
+    if (!modalOpen && pendingMileageUpdate === null) return;
+    const root = document.documentElement;
+    const previousRootOverflow = root.style.overflow;
+    const previousScrollbarGutter = root.style.scrollbarGutter;
+    // Reserve an existing classic scrollbar's space to avoid layout shifts.
+    // Overlay scrollbars occupy no space and do not need a reserved gutter.
+    if (window.innerWidth > root.clientWidth) {
+      root.style.scrollbarGutter = "stable";
+    }
+    // Do not set body overflow: it breaks the sticky sidebar and header.
+    root.style.overflow = "hidden";
+    return () => {
+      root.style.overflow = previousRootOverflow;
+      root.style.scrollbarGutter = previousScrollbarGutter;
+    };
+  }, [modalOpen, pendingMileageUpdate]);
 
   const updateRecords = useCallback(
     (nextRecords: ServiceRecord[]) => {
@@ -186,7 +211,9 @@ export default function ServiceHistory({
         resolvedOwnerId
       );
 
-      updateRecords(nextRecords);
+      updateRecords(nextRecords.records);
+      setSuggestedParts(nextRecords.suggestedParts);
+      setEffectivePowertrain(nextRecords.powertrain);
       setError("");
     } catch (loadError) {
       console.error("Service history load error:", loadError);
@@ -212,7 +239,9 @@ export default function ServiceHistory({
       .then((nextRecords) => {
         if (cancelled) return;
 
-        updateRecords(nextRecords);
+        updateRecords(nextRecords.records);
+        setSuggestedParts(nextRecords.suggestedParts);
+        setEffectivePowertrain(nextRecords.powertrain);
         setError("");
       })
       .catch((loadError) => {
@@ -234,7 +263,7 @@ export default function ServiceHistory({
     return () => {
       cancelled = true;
     };
-  }, [vehicleId, resolvedOwnerId, updateRecords]);
+  }, [vehicleId, resolvedOwnerId, updateRecords, powertrain]);
 
   const openCreateModal = () => {
     setEditingRecord(null);
@@ -306,7 +335,7 @@ export default function ServiceHistory({
 
     const mileage = Number(form.mileage);
 
-    if (!Number.isFinite(mileage) || mileage < 0) {
+    if (!form.mileage.trim() || !Number.isSafeInteger(mileage) || mileage < 0) {
       setError("Please enter a valid mileage.");
       return;
     }
@@ -423,6 +452,7 @@ export default function ServiceHistory({
           body: JSON.stringify({
             owner_id: resolvedOwnerId,
             current_mileage: pendingMileageUpdate,
+            mileage_source: "service_confirmation",
           }),
         }
       );
@@ -648,10 +678,11 @@ export default function ServiceHistory({
         )}
       </div>
 
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-4 backdrop-blur-sm">
-          <div className="my-8 w-full max-w-xl rounded-2xl bg-white p-6 shadow-2xl">
-            <div className="flex items-start justify-between gap-4 border-b border-slate-100 pb-4">
+      {modalOpen && createPortal(
+        <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-hidden overscroll-none bg-black/50 p-3 backdrop-blur-sm sm:p-4">
+          <div role="dialog" aria-modal="true" aria-label={editingRecord ? "Edit service record" : "Record completed service"}
+            className="flex max-h-[calc(100dvh_-_2rem)] w-full max-w-xl flex-col overflow-hidden rounded-2xl bg-white p-4 shadow-2xl sm:p-6">
+            <div className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-100 pb-4">
               <div>
                 <h3 className="text-lg font-semibold text-slate-900">
                   {editingRecord
@@ -672,7 +703,8 @@ export default function ServiceHistory({
               </button>
             </div>
 
-            <form onSubmit={handleSave} className="mt-5 space-y-4">
+            <form onSubmit={handleSave} className="mt-4 flex min-h-0 flex-auto flex-col overflow-hidden">
+              <div className="min-h-0 flex-auto space-y-4 overflow-y-auto overscroll-contain px-1 pb-4 [scrollbar-gutter:stable]">
               <div>
                 <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
                   Record Type
@@ -699,7 +731,7 @@ export default function ServiceHistory({
                   type="text"
                   value={form.title}
                   onChange={handleFormChange}
-                  placeholder="e.g. Oil Change"
+                  placeholder={effectivePowertrain === "electric" ? "e.g. Cabin Air Filter Replacement" : "e.g. Brake Pad Replacement"}
                   className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#001F3F] focus:ring-2 focus:ring-[#001F3F]/10"
                   required
                 />
@@ -711,22 +743,14 @@ export default function ServiceHistory({
                     Part Replaced
                   </label>
 
-                  <input
-                    name="partName"
-                    list="supported-maintenance-parts"
-                    type="text"
+                  <PartReplacementPicker
+                    key={editingRecord?._id || "new-record"}
+                    options={suggestedParts}
                     value={form.partName}
-                    onChange={handleFormChange}
-                    placeholder="Search or enter a custom part"
-                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#001F3F] focus:ring-2 focus:ring-[#001F3F]/10"
-                    required
+                    onChange={(partName) => setForm((previous) => ({ ...previous, partName }))}
+                    loading={loading}
                   />
-                  <datalist id="supported-maintenance-parts">
-                    {["Battery", "Brake Pads", "Timing Belt", "Spark Plugs", "Alternator", "Transmission Fluid Flush", "Suspension Struts"].map((part) => (
-                      <option key={part} value={part} />
-                    ))}
-                  </datalist>
-                  <p className="mt-1 text-xs text-slate-500">Select a suggested part or enter your own. Custom parts may not affect predictions.</p>
+                  <p className="mt-1 text-xs text-slate-500">Only vehicle-compatible suggestions are shown. Use the custom option for a part not listed. Battery means the low-voltage battery; high-voltage battery is separate.</p>
                 </div>
               )}
 
@@ -818,7 +842,8 @@ export default function ServiceHistory({
                 </div>
               )}
 
-              <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
+              </div>
+              <div className="flex shrink-0 justify-end gap-3 border-t border-slate-100 pt-4">
                 <button
                   type="button"
                   onClick={closeModal}
@@ -844,11 +869,11 @@ export default function ServiceHistory({
               </div>
             </form>
           </div>
-        </div>
+        </div>, document.body
       )}
-      {pendingMileageUpdate !== null && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+      {pendingMileageUpdate !== null && createPortal(
+        <div className="fixed inset-0 z-[110] flex items-center justify-center overflow-hidden overscroll-none bg-black/50 p-4 backdrop-blur-sm">
+          <div role="dialog" aria-modal="true" aria-label="Update vehicle mileage" className="max-h-[calc(100dvh_-_2rem)] w-full max-w-md overflow-y-auto overscroll-contain rounded-2xl bg-white p-6 shadow-2xl">
             <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-[#001F3F]">
               <Gauge size={20} />
             </div>
@@ -911,7 +936,7 @@ export default function ServiceHistory({
               </button>
             </div>
           </div>
-        </div>
+        </div>, document.body
       )}
 
     </>

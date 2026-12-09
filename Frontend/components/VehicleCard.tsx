@@ -28,6 +28,8 @@ import {
 } from "lucide-react";
 
 import Link from "next/link";
+import PowertrainSelect, {powertrainLabel, powertrainSelection} from "@/components/PowertrainSelect";
+import MileageHistory from "@/components/MileageHistory";
 import { auth } from "@/lib/firebase";
 import { createCarImage } from "@/lib/carImage";
 import ServiceHistory, {
@@ -48,6 +50,10 @@ export interface Vehicle {
     id?: string;
     owner_id?: string;
     vin?: string | null;
+    powertrain?: string;
+    fuel_type?: string | null;
+    secondary_fuel_type?: string | null;
+    powertrain_source?: string | null;
     make: string;
     model: string;
     year: number;
@@ -136,6 +142,9 @@ export default function VehicleCard({
     >([]);
     const [serviceRevision, setServiceRevision] = useState(0);
     const [hasForecast, setHasForecast] = useState(false);
+    const [detected, setDetected] = useState({powertrain: vehicle.powertrain, fuel_type: vehicle.fuel_type, secondary_fuel_type: vehicle.secondary_fuel_type, powertrain_source: vehicle.powertrain_source});
+    const [editPowertrain, setEditPowertrain] = useState(powertrainSelection(vehicle));
+    const canChoosePowertrain = !isVinVehicle || detected.powertrain === "unknown" || detected.powertrain_source === "manual";
     const [activeTab, setActiveTab] = useState<VehicleTab>("Overview");
     const [menuOpen, setMenuOpen] = useState(false);
 
@@ -197,6 +206,7 @@ export default function VehicleCard({
 
     const handleOpenEdit = () => {
         setMileage(String(vehicle.current_mileage ?? 0));
+        setEditPowertrain(powertrainSelection(detected));
         setDrivingHabits(vehicle.driving_habits || "City Commute");
         setClimateCondition(vehicle.climate_condition || "Moderate");
         setPrimaryUsage(vehicle.primary_usage || "Daily Commuting");
@@ -231,6 +241,7 @@ export default function VehicleCard({
 
                 if (!response.ok) {
                     if (!cancelled) {
+                        setHasForecast(false);
                         setPredictions([]);
                         setRecentlyServiced([]);
                         onPredictionUpdated?.(vehicleId, null);
@@ -243,6 +254,7 @@ export default function VehicleCard({
                     data.prediction?.upcoming_repairs || [];
 
                 if (!cancelled) {
+                    setDetected({powertrain: data.powertrain || vehicle.powertrain, fuel_type: data.fuel_type, secondary_fuel_type: data.secondary_fuel_type, powertrain_source: data.powertrain_source});
                     setHasForecast(Boolean(data.prediction));
                     setPredictions(upcoming);
                     setRecentlyServiced(
@@ -270,6 +282,7 @@ export default function VehicleCard({
             } catch (error) {
                 console.warn("Saved prediction fetch error:", error);
                 if (!cancelled) {
+                    setHasForecast(false);
                     setPredictions([]);
                     setRecentlyServiced([]);
                     onPredictionUpdated?.(vehicleId, null);
@@ -389,6 +402,7 @@ export default function VehicleCard({
             payload.recent_major_service = recentMajorService;
         }
 
+        if (canChoosePowertrain && editPowertrain !== powertrainSelection(detected)) payload.powertrain_selection = editPowertrain;
         if (!isVinVehicle) {
             payload.make = make.trim();
             payload.model = model.trim();
@@ -435,7 +449,7 @@ export default function VehicleCard({
                 }
             );
 
-            if (hasUnlockedQuestionnaire) {
+            if (hasUnlockedQuestionnaire || hasForecast) {
                 try {
                     const refresh = await authenticatedFetch(`${apiUrl}/api/predict/vehicle/${vehicleId}`, {
                         method: "POST",
@@ -449,6 +463,8 @@ export default function VehicleCard({
                 setServiceRevision((v) => v + 1);
             }
 
+            setDetected({powertrain: updatedVehicle.powertrain, fuel_type: updatedVehicle.fuel_type, secondary_fuel_type: updatedVehicle.secondary_fuel_type, powertrain_source: updatedVehicle.powertrain_source});
+            setServiceRevision(v => v + 1);
             onVehicleUpdated?.(updatedVehicle);
             setDisplayMileage(updatedVehicle.current_mileage || 0);
             setIsEditing(false);
@@ -642,7 +658,7 @@ export default function VehicleCard({
     };
 
     const topPrediction = predictions.length > 0 ? predictions[0] : null;
-    const isNoneExpected = topPrediction?.part === "None expected soon";
+    const isNoneExpected = topPrediction?.part === "None expected soon" || (hasForecast && predictions.length === 0);
     const likelihood = topPrediction
         ? Math.round(topPrediction.probability * 100)
         : null;
@@ -718,6 +734,7 @@ export default function VehicleCard({
                                     <span className="rounded-full bg-slate-100 px-3 py-1 text-sm font-medium text-slate-600">
                                         {displayMileage.toLocaleString()} miles
                                     </span>
+                                    <span className="rounded-full bg-blue-50 px-3 py-1 text-sm font-medium text-[#001F3F]">{powertrainLabel(detected.powertrain)}</span>
 
                                     <span className="rounded-full border border-blue-100 bg-blue-50 px-3 py-1 text-sm font-medium text-[#001F3F]">
                                         {vehicle.driving_habits ||
@@ -862,7 +879,7 @@ export default function VehicleCard({
                                         {predictionLoading || diagnosticsLoading
                                             ? "Loading..."
                                             : isNoneExpected
-                                                ? "None required"
+                                                ? "No predicted repairs"
                                                 : topPrediction?.part || "N/A"}
                                     </p>
 
@@ -879,7 +896,7 @@ export default function VehicleCard({
                                     ) : isNoneExpected ? (
                                         <div className="mt-2 flex items-center justify-between gap-3">
                                             <span className="text-xs font-semibold text-emerald-600">
-                                                Optimal condition
+                                                No supported repair alerts
                                             </span>
                                             <span className="text-xs text-slate-400">
                                                 ML prediction
@@ -1111,11 +1128,13 @@ export default function VehicleCard({
                         </div>
                     )}
 
+                    {activeTab === "Overview" && <MileageHistory vehicleId={vehicleId} ownerId={vehicle.owner_id || auth.currentUser?.uid} revision={serviceRevision} mileage={displayMileage} />}
                     <ServiceHistory
                         isActive={activeTab === "Service History"}
                         vehicleId={vehicleId}
                         ownerId={vehicle.owner_id || auth.currentUser?.uid}
                         vehicleName={vehicleName}
+                        powertrain={powertrainSelection(detected)}
                         currentMileage={displayMileage}
                         onSummaryChange={setServiceSummary}
                         onRecordsChanged={() =>
@@ -1123,10 +1142,18 @@ export default function VehicleCard({
                         }
                         onMileageUpdated={(newMileage) => {
                             setDisplayMileage(newMileage);
-                            onVehicleUpdated?.({
-                                ...vehicle,
-                                current_mileage: newMileage,
-                            });
+                            onVehicleUpdated?.({...vehicle, current_mileage: newMileage});
+                            const ownerId = vehicle.owner_id || auth.currentUser?.uid;
+                            if (ownerId && (hasForecast || hasUnlockedQuestionnaire)) {
+                                authenticatedFetch(`${apiUrl}/api/predict/vehicle/${vehicleId}`, {
+                                    method: "POST",
+                                    headers: {"Content-Type": "application/json"},
+                                    body: JSON.stringify({owner_id: ownerId, mileage: newMileage}),
+                                }).then(res => {
+                                    if (!res.ok) throw new Error("Prediction refresh failed.");
+                                    setServiceRevision(v => v + 1);
+                                }).catch(() => setDiagnosticsError("Mileage saved. Re-run diagnostics to refresh the prediction."));
+                            }
                         }}
                     />
 
@@ -1386,6 +1413,7 @@ export default function VehicleCard({
                                 </>
                             )}
 
+                            {canChoosePowertrain ? <PowertrainSelect value={editPowertrain} onChange={setEditPowertrain} /> : <p className="text-sm text-slate-600">VIN-decoded powertrain: {powertrainLabel(detected.powertrain)}</p>}
                             <div>
                                 <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
                                     Current Mileage (Miles)

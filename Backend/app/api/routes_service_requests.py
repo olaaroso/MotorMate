@@ -15,6 +15,7 @@ from app.models.appointment import (
     ServiceRequestStatusUpdate,
 )
 from app.services.mechanic_reviews import MechanicReviewCreate, submit_mechanic_review
+from app.services.mileage_history import mileage_update
 from app.services.notifications import create_notification
 from app.services.scheduling import (
     appointment_range,
@@ -383,6 +384,7 @@ async def sync_completed_service_history(request_document: dict):
                 "title": request_document.get("service_requested") or "Completed service",
                 "service_date": request_document.get("appointment_date"),
                 "mileage": mileage,
+                "mileage_observed": request_document.get("completed_mileage") is not None,
                 "cost": request_document.get("completed_cost"),
                 "provider": request_document.get("shop_name"),
                 "part_name": None,
@@ -894,13 +896,11 @@ async def update_service_request_status(
         }
 
         if payload.completed_mileage is not None:
-            await vehicles.update_one(
-                {
-                    "_id": ObjectId(vehicle_id),
-                    "owner_id": customer_id,
-                },
-                {"$set": {"current_mileage": payload.completed_mileage}},
-            )
+            mongo_update, guard = mileage_update(vehicle, {"current_mileage": payload.completed_mileage}, "mechanic_completion")
+            mileage_result = await vehicles.update_one(
+                {"_id": ObjectId(vehicle_id), "owner_id": customer_id, **guard}, mongo_update)
+            if not mileage_result.matched_count:
+                raise HTTPException(status_code=409, detail="Vehicle mileage changed. Refresh before completing the service.")
             completion_update["completed_mileage"] = payload.completed_mileage
             completion_update["vehicle_summary.current_mileage"] = payload.completed_mileage
 

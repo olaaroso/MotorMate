@@ -8,6 +8,8 @@ from app.services.maintenance_schedules import scheduled_replacements
 MAX_DAYS = 90
 MAX_MILES = 3000
 ALIASES = {
+    'Engine Oil and Filter': {'engine oil and filter', 'engine oil change', 'oil change', 'oil filter', 'oil and filter change'},
+    'Engine Air Filter': {'engine air filter', 'engine air filter replacement'},
     'Cabin Air Filter': {'cabin air filter', 'cabin filter', 'cabin air filter replacement'},
     'Windshield Wiper Blades': {'windshield wiper blades', 'wiper blades', 'wiper blade', 'wipers'},
     'Brake Pads': {'brake pads', 'brake pad', 'brake pads replacement'},
@@ -23,7 +25,7 @@ def normalize(value):
     return re.sub(r'[^a-z0-9]+', ' ', str(value or '').lower()).strip()
 
 # Only match whole part names; never match a substring such as battery cable.
-ALIASES['Battery'].update({'new battery', 'replaced battery'})
+ALIASES['Battery'].update({'new battery', 'replaced battery', 'low voltage battery', 'auxiliary battery'})
 ALIASES['Spark Plugs'].add('spark plug')
 ALIASES['Transmission Fluid Flush'].add('transmission fluid')
 ALIASES['Suspension Struts'].update({'strut', 'suspension strut'})
