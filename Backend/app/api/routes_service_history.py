@@ -8,6 +8,21 @@ from pydantic import BaseModel, Field
 from app.core.database import db_instance
 from app.core.firebase_auth import require_firebase_user, require_matching_uid
 
+from app.services.powertrain import resolve_powertrain
+from app.services.component_catalog import incompatible_part, suggested_parts, fuel_text
+
+
+async def validate_service_parts(vehicle, record_type, title, part_name):
+    kind = await resolve_powertrain(vehicle, vehicles_collection())
+    if record_type == "part_replacement" and not str(part_name or "").strip():
+        raise HTTPException(status_code=422, detail="Please enter the replaced part.")
+    values = [title] + ([part_name] if record_type == "part_replacement" else [])
+    for value in values:
+        blocked = incompatible_part(value, kind, fuel_text(vehicle))
+        if blocked:
+            raise HTTPException(status_code=422, detail=f"{blocked} is not applicable to this vehicle's {kind} powertrain.")
+
+
 router = APIRouter(
     prefix="/api/service-history",
     tags=["Service History"],
@@ -131,10 +146,8 @@ async def create_service_record(
     current_user: dict = Depends(require_firebase_user),
 ):
     owner_id = require_matching_uid(payload.owner_id, current_user)
-    await verify_vehicle_owner(
-        payload.vehicle_id,
-        owner_id,
-    )
+    vehicle = await verify_vehicle_owner(payload.vehicle_id, owner_id)
+    await validate_service_parts(vehicle, payload.record_type, payload.title, payload.part_name)
 
     now = datetime.now(timezone.utc).isoformat()
 
@@ -184,7 +197,8 @@ async def get_vehicle_service_history(
     current_user: dict = Depends(require_firebase_user),
 ):
     owner_id = require_matching_uid(owner_id, current_user)
-    await verify_vehicle_owner(vehicle_id, owner_id)
+    vehicle = await verify_vehicle_owner(vehicle_id, owner_id)
+    powertrain = await resolve_powertrain(vehicle, vehicles_collection())
 
     cursor = (
         service_history_collection()
@@ -211,6 +225,8 @@ async def get_vehicle_service_history(
         "vehicle_id": vehicle_id,
         "records": records,
         "total": len(records),
+        "powertrain": powertrain,
+        "suggested_parts": suggested_parts(powertrain, fuel_text(vehicle)),
     }
 
 @router.patch("/{record_id}")
@@ -266,6 +282,14 @@ async def update_service_record(
             status_code=400,
             detail="No changes were provided.",
         )
+
+    # Preserve legacy records: only validate when relevant task/part fields change.
+    merged = {**existing, **updates}
+    if any(k in updates and updates[k] != existing.get(k) for k in ("record_type", "title", "part_name")):
+        vehicle = await verify_vehicle_owner(existing["vehicle_id"], owner_id)
+        await validate_service_parts(vehicle, merged.get("record_type"), merged.get("title"), merged.get("part_name"))
+    if merged.get("record_type") != "part_replacement":
+        updates["part_name"] = None
 
     updates["updated_at"] = datetime.now(
         timezone.utc

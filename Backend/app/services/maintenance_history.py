@@ -2,9 +2,16 @@
 from datetime import date, datetime, timezone
 import re
 
+from app.services.powertrain import resolve_powertrain, compatible_repairs
+from app.services.maintenance_schedules import scheduled_replacements
+
 MAX_DAYS = 90
 MAX_MILES = 3000
 ALIASES = {
+    'Engine Oil and Filter': {'engine oil and filter', 'engine oil change', 'oil change', 'oil filter', 'oil and filter change'},
+    'Engine Air Filter': {'engine air filter', 'engine air filter replacement'},
+    'Cabin Air Filter': {'cabin air filter', 'cabin filter', 'cabin air filter replacement'},
+    'Windshield Wiper Blades': {'windshield wiper blades', 'wiper blades', 'wiper blade', 'wipers'},
     'Brake Pads': {'brake pads', 'brake pad', 'brake pads replacement'},
     'Timing Belt': {'timing belt', 'timing belt replacement'},
     'Battery': {'battery', 'car battery', '12v battery', 'battery replacement'},
@@ -18,7 +25,7 @@ def normalize(value):
     return re.sub(r'[^a-z0-9]+', ' ', str(value or '').lower()).strip()
 
 # Only match whole part names; never match a substring such as battery cable.
-ALIASES['Battery'].update({'new battery', 'replaced battery'})
+ALIASES['Battery'].update({'new battery', 'replaced battery', 'low voltage battery', 'auxiliary battery'})
 ALIASES['Spark Plugs'].add('spark plug')
 ALIASES['Transmission Fluid Flush'].add('transmission fluid')
 ALIASES['Suspension Struts'].update({'strut', 'suspension strut'})
@@ -103,7 +110,14 @@ def apply_history(snapshot, records, current_mileage, today=None):
 async def history_adjusted_prediction(database, vehicle, snapshot):
     if snapshot is None:
         return None
+    powertrain = await resolve_powertrain(vehicle, database['vehicles'])
+    snapshot = {**snapshot, 'upcoming_repairs': compatible_repairs(
+        snapshot.get('upcoming_repairs', []), powertrain, ' '.join(str(vehicle.get(k) or '') for k in ('fuel_type', 'secondary_fuel_type')))}
+    if powertrain != 'gasoline':
+        snapshot['upcoming_repairs'] = [r for r in snapshot['upcoming_repairs']
+                                        if r.get('part') != 'None expected soon']
     records = [record async for record in database['service_history'].find({
         'vehicle_id': str(vehicle['_id']), 'owner_id': vehicle['owner_id']
     })]
-    return apply_history(snapshot, records, vehicle.get('current_mileage'))
+    result = apply_history(snapshot, records, vehicle.get('current_mileage'))
+    return {**result, 'powertrain': powertrain, 'scheduled_replacements': scheduled_replacements(vehicle, records)}

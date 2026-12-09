@@ -22,6 +22,7 @@ import {
 import { onAuthStateChanged } from "firebase/auth";
 
 import { auth } from "@/lib/firebase";
+import PowertrainSelect from "@/components/PowertrainSelect";
 import VehicleCard, {
   type PredictionItem,
   type Vehicle,
@@ -59,6 +60,10 @@ type RawVehicle = {
   owner_id?: string;
 
   vin?: string | null;
+  powertrain?: string;
+  fuel_type?: string | null;
+  secondary_fuel_type?: string | null;
+  powertrain_source?: string | null;
 
   make?: string;
   Make?: string;
@@ -95,6 +100,10 @@ function normalizeVehicle(rawVehicle: RawVehicle): Vehicle {
     id: rawVehicle.id || rawVehicle._id || rawVehicle.vehicle_id,
     owner_id: rawVehicle.owner_id,
     vin: rawVehicle.vin || null,
+    powertrain: rawVehicle.powertrain,
+    fuel_type: rawVehicle.fuel_type,
+    secondary_fuel_type: rawVehicle.secondary_fuel_type,
+    powertrain_source: rawVehicle.powertrain_source,
     make: titleCase(String(rawVehicle.make || rawVehicle.Make || "Unknown")),
     model: titleCase(String(rawVehicle.model || rawVehicle.Model || "Vehicle")),
     year: rawYear || new Date().getFullYear(),
@@ -126,6 +135,7 @@ export default function GaragePage() {
 
   const [vinInput, setVinInput] = useState("");
   const [makeInput, setMakeInput] = useState("");
+  const [powertrainInput, setPowertrainInput] = useState("unknown");
   const [modelInput, setModelInput] = useState("");
   const [yearInput, setYearInput] = useState(
       new Date().getFullYear().toString()
@@ -182,6 +192,7 @@ export default function GaragePage() {
     setActiveTab("vin");
     setVinInput("");
     setMakeInput("");
+    setPowertrainInput("unknown");
     setModelInput("");
     setYearInput(new Date().getFullYear().toString());
     setMileageInput("50000");
@@ -217,10 +228,10 @@ export default function GaragePage() {
       return;
     }
 
-    const mileage = Number.parseInt(mileageInput, 10) || 0;
+    const mileage = Number(mileageInput);
 
-    if (mileage < 0) {
-      setRegisterError("Mileage cannot be negative.");
+    if (!mileageInput.trim() || !Number.isSafeInteger(mileage) || mileage < 0) {
+      setRegisterError("Please enter a valid mileage.");
       return;
     }
 
@@ -258,6 +269,7 @@ export default function GaragePage() {
         endpoint = `${apiUrl}/api/vin/manual`;
         payload = {
           owner_id: currentUser.uid,
+          powertrain_selection: powertrainInput,
           make: makeInput.trim(),
           model: modelInput.trim(),
           year,
@@ -641,6 +653,7 @@ export default function GaragePage() {
                           </div>
                         </div>
 
+                        <PowertrainSelect value={powertrainInput} onChange={setPowertrainInput} />
                         <div>
                           <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600">
                             Model Year
@@ -665,13 +678,16 @@ export default function GaragePage() {
                       Current Odometer (Miles)
                     </label>
                     <input
-                        type="number"
-                        min={0}
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]+"
+                        required
                         placeholder="e.g. 54000"
                         value={mileageInput}
-                        onChange={(event: ChangeEvent<HTMLInputElement>) =>
-                            setMileageInput(event.target.value)
-                        }
+                        onChange={(event: ChangeEvent<HTMLInputElement>) => {
+                            const value = event.target.value;
+                            if (/^\d*$/.test(value)) setMileageInput(value.replace(/^0+(?=\d)/, ""));
+                        }}
                         className="mt-1 w-full rounded-xl border border-slate-300 p-2.5 text-sm outline-none transition focus:border-[#001F3F] focus:ring-2 focus:ring-[#001F3F]/10"
                     />
                   </div>

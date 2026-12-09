@@ -29,6 +29,13 @@ import { createCarImage } from "@/lib/carImage";
 
 const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 
+interface ScheduledReplacement {
+    part: string;
+    detail: string;
+    status: string;
+    source?: string | null;
+}
+
 interface PredictionItem {
     part: string;
     probability: number;
@@ -46,6 +53,7 @@ interface ApiVehicle {
     climate_condition?: string;
     primary_usage?: string;
     has_in_depth_data?: boolean;
+    powertrain?: string;
 }
 
 interface VehicleDetails {
@@ -67,11 +75,11 @@ interface RecallItem {
 
 function getProTip(part: string) {
     const lowerPart = part.toLowerCase();
-    if (lowerPart.includes("battery")) return "Car batteries typically last 3-5 years. Extreme heat or cold can shorten this lifespan significantly.";
-    if (lowerPart.includes("brake")) return "Listen for squeaking or grinding. Heavy stop-and-go city driving accelerates brake pad wear.";
+    if (lowerPart.includes("battery")) return "This estimate refers to the low-voltage battery, not the high-voltage traction battery. Replacement depends on battery condition and vehicle specifications.";
+    if (lowerPart.includes("brake")) return "Brake wear depends on driving conditions and regenerative braking. Replace pads according to actual wear and manufacturer limits.";
     if (lowerPart.includes("oil")) return "Regular oil changes are the cheapest insurance for your engine. Check your dipstick monthly.";
     if (lowerPart.includes("tire")) return "Rotate your tires every 5,000 to 8,000 miles to ensure even wear and maximize their lifespan.";
-    if (lowerPart.includes("filter")) return "A clogged air filter reduces fuel efficiency. It's an easy and cheap DIY replacement.";
+    if (lowerPart.includes("filter")) return "Replace the correct filter according to the vehicle manufacturer schedule and condition.";
     if (lowerPart.includes("alternator")) return "A failing alternator will drain your battery. Watch for dimming headlights or a dashboard battery warning light.";
     if (lowerPart.includes("spark")) return "Worn spark plugs cause engine misfires and poor fuel economy. Replacing them restores lost engine power.";
     if (lowerPart.includes("transmission")) return "Old transmission fluid causes rough shifting. A flush and fill can significantly extend the life of your gearbox.";
@@ -90,6 +98,9 @@ function MaintenanceHubContent() {
 
     const [recentlyServiced, setRecentlyServiced] = useState<{part: string; service_date: string; mileage: number}[]>([]);
     const [predictions, setPredictions] = useState<PredictionItem[]>([]);
+    const [scheduled, setScheduled] = useState<ScheduledReplacement[]>([]);
+    const [powertrain, setPowertrain] = useState("unknown");
+    const [hasForecast, setHasForecast] = useState(false);
     const [garageVehicles, setGarageVehicles] = useState<ApiVehicle[]>([]);
     const [vehicleDetails, setVehicleDetails] = useState<VehicleDetails | null>(null);
     const [recalls, setRecalls] = useState<RecallItem[]>([]);
@@ -182,6 +193,9 @@ function MaintenanceHubContent() {
 
                 const upcoming: PredictionItem[] = data.prediction?.upcoming_repairs || [];
                 setPredictions(upcoming);
+                setScheduled(data.prediction?.scheduled_replacements || []);
+                setPowertrain(data.powertrain || data.prediction?.powertrain || thisCar?.powertrain || "unknown");
+                setHasForecast(Boolean(data.prediction));
                 setRecentlyServiced(data.prediction?.recently_serviced || []);
 
                 fetch(`https://api.nhtsa.gov/recalls/recallsByVehicle?make=${make}&model=${model}&modelYear=${year}`)
@@ -206,9 +220,9 @@ function MaintenanceHubContent() {
 
                             if (temp !== undefined) {
                                 if (temp < 40) {
-                                    setWeatherAlert({ temp, message: "Freezing temps detected. Cold weather reduces battery cranking power by up to 30% and under-inflates tires." });
+                                    setWeatherAlert({ temp, message: "Freezing temps detected. Cold weather can lower tire pressure and reduce battery performance or electric driving range." });
                                 } else if (temp > 85) {
-                                    setWeatherAlert({ temp, message: "Extreme heat detected. This accelerates tire wear, stresses your cooling system, and degrades your battery." });
+                                    setWeatherAlert({ temp, message: "Extreme heat detected. Heat can affect tire pressure, battery performance and thermal management." });
                                 } else {
                                     setWeatherAlert({ temp, message: "Local weather conditions are optimal for vehicle performance." });
                                 }
@@ -294,6 +308,9 @@ function MaintenanceHubContent() {
                         usage: data.questionnaire?.primary_usage || primaryUsage
                     }));
                     setPredictions(data.prediction?.upcoming_repairs || []);
+                    setScheduled(data.prediction?.scheduled_replacements || []);
+                    setPowertrain(data.powertrain || data.prediction?.powertrain || "unknown");
+                    setHasForecast(Boolean(data.prediction));
                     setRecentlyServiced(data.prediction?.recently_serviced || []);
                 }
 
@@ -630,44 +647,19 @@ function MaintenanceHubContent() {
                         </div>
                     )}
 
-                    {/* SIMULATED FACTORY SCHEDULE */}
                     <div className="mt-12">
-                        <h3 className="mb-5 text-lg font-bold text-slate-900">Factory Maintenance Schedule</h3>
-                        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-
-                            <div className="flex gap-5">
-                                <div className="flex flex-col items-center">
-                                    <div className="h-4 w-4 shrink-0 rounded-full bg-emerald-500 ring-4 ring-white"></div>
-                                    <div className="my-1 w-0.5 flex-1 bg-slate-100"></div>
-                                </div>
-                                <div className="pb-8">
-                                    <h4 className="font-bold leading-tight text-slate-900">Every 5,000 Miles</h4>
-                                    <p className="mt-1 text-sm text-slate-500">Synthetic oil and filter change. Rotate tires and inspect brake pads.</p>
-                                </div>
-                            </div>
-
-                            <div className="flex gap-5">
-                                <div className="flex flex-col items-center">
-                                    <div className="h-4 w-4 shrink-0 rounded-full bg-amber-500 ring-4 ring-white"></div>
-                                    <div className="my-1 w-0.5 flex-1 bg-slate-100"></div>
-                                </div>
-                                <div className="pb-8">
-                                    <h4 className="font-bold leading-tight text-slate-900">Every 30,000 Miles</h4>
-                                    <p className="mt-1 text-sm text-slate-500">Replace engine air filter, cabin air filter, and inspect suspension components.</p>
-                                </div>
-                            </div>
-
-                            <div className="flex gap-5">
-                                <div className="flex flex-col items-center">
-                                    <div className="h-4 w-4 shrink-0 rounded-full bg-red-500 ring-4 ring-white"></div>
-                                    <div className="my-1 w-0.5 flex-1 bg-transparent"></div>
-                                </div>
-                                <div>
-                                    <h4 className="font-bold leading-tight text-slate-900">Every 60,000 Miles</h4>
-                                    <p className="mt-1 text-sm text-slate-500">Transmission fluid flush, spark plug replacement, and drive belt inspection.</p>
-                                </div>
-                            </div>
-
+                        <h3 className="mb-5 text-lg font-bold text-slate-900">Replacement guidance</h3>
+                        <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+                            <p className="text-sm text-slate-600">Use the owner's manual for the exact model and year. These are applicable replacement categories, not a diagnosis or a universal factory schedule.</p>
+                            <p className="text-sm"><strong>Tires, brake pads and rotors:</strong> Replace when worn or damaged; mileage alone cannot determine remaining life.</p>
+                            <p className="text-sm"><strong>Cabin filter and wiper blades:</strong> Follow the vehicle's replacement schedule and service history.</p>
+                            <p className="text-sm"><strong>Low-voltage battery:</strong> Replacement depends on its condition and manufacturer specifications.</p>
+                            {powertrain === "electric" && <p className="text-sm"><strong>Electric drivetrain:</strong> Drive-unit fluid and traction battery service vary by model. No engine oil, spark plugs or timing belt.</p>}
+                            {(["gasoline", "diesel", "hybrid"].includes(powertrain)) && <p className="text-sm"><strong>Combustion engine:</strong> Engine oil, oil filter and engine air filter replacement follow the manufacturer schedule. Timing components and transmission service depend on the vehicle design.</p>}
+                            {powertrain === "gasoline" && <p className="text-sm"><strong>Spark plugs:</strong> Follow the engine-specific replacement interval.</p>}
+                            {powertrain === "diesel" && <p className="text-sm"><strong>Diesel engine:</strong> Fuel filters and glow plugs require engine-specific maintenance.</p>}
+                            {powertrain === "hybrid" && <p className="text-sm"><strong>Hybrid drivetrain:</strong> Engine and electric components both need applicable maintenance; confirm engine fuel and design before ordering parts.</p>}
+                            {powertrain === "unknown" && <p className="text-sm">Powertrain could not be verified. Set it in the garage before relying on engine-specific recommendations.</p>}
                         </div>
                     </div>
                 </div>
@@ -701,12 +693,25 @@ function MaintenanceHubContent() {
                                 {recentlyServiced.map(item => <div key={item.part} className="mt-3 text-sm text-emerald-900"><strong>{item.part}</strong> — {item.service_date} · {item.mileage.toLocaleString()} miles</div>)}
                             </div>
                         )}
+                        {powertrain !== "unknown" && <p className="text-sm font-semibold capitalize text-slate-600">Powertrain: {powertrain}</p>}
+                        {scheduled.length > 0 && (
+                            <div className="rounded-2xl border border-slate-200 bg-white p-5">
+                                <h2 className="text-xl font-bold text-[#001F3F]">Routine replacements</h2>
+                                <p className="mt-1 text-sm text-slate-500">Schedule-based guidance, not AI failure predictions.</p>
+                                {scheduled.map(item => <div key={item.part} className="mt-3 rounded-xl border border-slate-200 p-4">
+                                    <h3 className="font-semibold text-slate-900">{item.part}</h3>
+                                    <p className="text-sm text-slate-600">{item.detail}</p>
+                                    {item.source && <a href={item.source} target="_blank" rel="noreferrer" className="text-xs underline text-slate-500">Manufacturer schedule</a>}
+                                </div>)}
+                            </div>
+                        )}
+                        {powertrain === "electric" && <p className="text-sm text-slate-500">EV failure forecasts are limited to supported components; traction battery health is not predicted.</p>}
                         {predictions.length === 0 || predictions[0]?.part === "None expected soon" ? (
                             <div className="flex flex-col items-center justify-center rounded-2xl border border-emerald-200 bg-emerald-50 p-12 text-center shadow-sm">
                                 <CheckCircle size={48} className="text-emerald-500 mb-4" />
-                                <h2 className="text-2xl font-bold text-emerald-900">No immediate recommendations</h2>
+                                <h2 className="text-2xl font-bold text-emerald-900">{hasForecast ? "No immediate predicted repairs" : "No maintenance forecast yet"}</h2>
                                 <p className="mt-2 text-emerald-700 max-w-lg">
-                                    No outstanding recommendations from the current prediction and recorded service history. Continue routine inspections and manufacturer-recommended maintenance.
+                                    {hasForecast ? "No supported repair estimates exceed the current threshold after service history adjustment. This does not establish vehicle condition." : "Run diagnostics from your garage to generate a forecast."}
                                 </p>
                             </div>
                         ) : (
@@ -809,7 +814,7 @@ function MaintenanceHubContent() {
                             </div>
                             <h2 className="text-2xl font-bold text-slate-900">Refine Your Forecast</h2>
                             <p className="mt-2 text-sm text-slate-500">
-                                Help our ML model understand your vehicle's environment to generate highly accurate predictions.
+                                Provide usage details for the current maintenance estimates. Forecasts are limited and are not confirmed diagnoses.
                             </p>
                         </div>
 
