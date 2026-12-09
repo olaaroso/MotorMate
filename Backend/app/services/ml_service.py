@@ -5,6 +5,8 @@ import numpy as np
 
 from app.ml_pipeline.cpu_model import MODEL_VERSION, cpu_logits, load_production_weights
 
+from app.services.powertrain import compatible_repairs
+
 logger = logging.getLogger("vehicle_api")
 
 
@@ -26,6 +28,8 @@ async def predict_maintenance(
         climate_condition: str = "Moderate",
         primary_usage: str = "Daily Commuting",
         recent_major_service: str = "Not Sure",
+        powertrain: str = "unknown",
+        fuel_type: str | None = None,
 ) -> dict:
     """Run a single forward pass for the vehicle prediction model."""
     if not model_ready():
@@ -111,9 +115,10 @@ async def predict_maintenance(
         if susp_prob > prediction_threshold:
             predicted_failures.append({"part": "Suspension Struts", "probability": round(min(susp_prob, 0.94), 2), "estimated_cost": 600})
 
+    predicted_failures = compatible_repairs(predicted_failures, powertrain, fuel_type)
     predicted_failures.sort(key=lambda x: x["probability"], reverse=True)
 
-    if not predicted_failures:
+    if not predicted_failures and powertrain == "gasoline":
         predicted_failures.append({"part": "None expected soon", "probability": 1.0, "estimated_cost": 0})
 
     return {

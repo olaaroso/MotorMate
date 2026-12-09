@@ -2,6 +2,8 @@
 from datetime import date, datetime, timezone
 import re
 
+from app.services.powertrain import resolve_powertrain, compatible_repairs
+
 MAX_DAYS = 90
 MAX_MILES = 3000
 ALIASES = {
@@ -103,6 +105,12 @@ def apply_history(snapshot, records, current_mileage, today=None):
 async def history_adjusted_prediction(database, vehicle, snapshot):
     if snapshot is None:
         return None
+    powertrain = await resolve_powertrain(vehicle, database['vehicles'])
+    snapshot = {**snapshot, 'upcoming_repairs': compatible_repairs(
+        snapshot.get('upcoming_repairs', []), powertrain, vehicle.get('fuel_type'))}
+    if powertrain != 'gasoline':
+        snapshot['upcoming_repairs'] = [r for r in snapshot['upcoming_repairs']
+                                        if r.get('part') != 'None expected soon']
     records = [record async for record in database['service_history'].find({
         'vehicle_id': str(vehicle['_id']), 'owner_id': vehicle['owner_id']
     })]

@@ -13,6 +13,9 @@ class MaintenanceRecord(BaseModel):
 class Vehicle(BaseModel):
     owner_id: str
     vin: str = Field(..., description="String representation of the User's MongoDB _id")
+    powertrain: str = "unknown"
+    fuel_type: Optional[str] = None
+    electrification_level: Optional[str] = None
     make: Optional[str] = None
     model: Optional[str] = None
     year: Optional[str] = None

@@ -10,6 +10,7 @@ from app.core.firebase_auth import require_firebase_user, require_matching_uid, 
 from app.services.ml_service import predict_maintenance
 from app.services.maintenance_history import history_adjusted_prediction
 from app.services.vin_service import vin_decoder
+from app.services.powertrain import decoded_fields, resolve_powertrain
 
 router = APIRouter(prefix="/api/predict", tags=["Repair Predictions"])
 
@@ -47,7 +48,10 @@ async def create_vehicle_prediction(
         primary_usage: str = "Daily Commuting",
         recent_major_service: str = "Not Sure",
 ) -> dict:
+    powertrain = await resolve_powertrain(vehicle, vehicles_collection)
     prediction_results = await predict_maintenance(
+        powertrain=powertrain,
+        fuel_type=vehicle.get("fuel_type"),
         make=make,
         model_name=model_name,
         year=year,
@@ -64,6 +68,7 @@ async def create_vehicle_prediction(
     vehicle_id = str(vehicle["_id"])
     prediction_snapshot = {
         "model_version": prediction_results["model_version"],
+        "powertrain": powertrain,
         "mileage": mileage,
         "generated_at": generated_at,
         "upcoming_repairs": prediction_results["predictions"],
@@ -151,6 +156,7 @@ async def get_prediction(
         raise HTTPException(status_code=503, detail="Vehicle data is unavailable.") from exc
 
     if vehicle and vehicles_collection is not None:
+        await resolve_powertrain(vehicle, vehicles_collection, vehicle_data)
         try:
             vehicle_year = int(vehicle.get("year") or year)
         except (TypeError, ValueError):
@@ -168,7 +174,10 @@ async def get_prediction(
             vehicles_collection=vehicles_collection,
         )
 
+    fields = decoded_fields(vehicle_data)
     prediction_results = await predict_maintenance(
+        powertrain=fields["powertrain"],
+        fuel_type=fields["fuel_type"],
         make=vehicle_data.get("Make", "Unknown"),
         model_name=vehicle_data.get("Model", "Unknown"),
         year=year,

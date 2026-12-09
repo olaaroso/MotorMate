@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from app.core.database import db_instance
 from app.core.firebase_auth import require_firebase_user, require_matching_uid, firebase_uid
 from app.services.vin_service import vin_decoder
+from app.services.powertrain import decoded_fields, resolve_powertrain
 
 
 router = APIRouter(
@@ -110,6 +111,7 @@ async def register_and_lookup_vin(
     new_vehicle = {
         "owner_id": owner_id,
         "vin": vin,
+        **decoded_fields(vehicle_data),
         "make": vehicle_data.get("Make"),
         "model": vehicle_data.get("Model"),
         "year": year,
@@ -128,6 +130,7 @@ async def register_and_lookup_vin(
         )
 
         if existing_vehicle:
+            await resolve_powertrain(existing_vehicle, vehicles_collection, vehicle_data)
             existing_vehicle["_id"] = str(
                 existing_vehicle["_id"]
             )
@@ -198,6 +201,7 @@ async def register_manual_vehicle(
             if request.vin
             else None
         ),
+        "powertrain": "unknown",
         "make": make,
         "model": model,
         "year": request.year,
