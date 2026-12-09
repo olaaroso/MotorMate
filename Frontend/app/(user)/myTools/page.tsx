@@ -403,6 +403,14 @@ export default function MyToolsPage() {
           error
       );
 
+      // The server may have saved an approval before returning an error.
+      // Reload the actual rental state before enabling the buttons again.
+      try {
+        await refreshHandoffData();
+      } catch (refreshError) {
+        console.warn("Unable to refresh rentals after approval error:", refreshError);
+      }
+
       setErrorMsg(
           error instanceof Error
               ? error.message

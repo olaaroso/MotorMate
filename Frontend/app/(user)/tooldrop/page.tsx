@@ -412,7 +412,7 @@ export default function ToolDropPage() {
         </section>
 
         {/* INTERACTIVE SEARCH AREA */}
-        <section className="relative z-40 mt-8 rounded-2xl bg-[#001F3F] p-6 shadow-sm">
+        <section className="relative z-20 mt-8 rounded-2xl bg-[#001F3F] p-6 shadow-sm">
           <div className="mb-5 flex flex-wrap items-end justify-between gap-2">
             <div>
               <h2 className="text-xl font-bold text-white">
@@ -697,7 +697,7 @@ export default function ToolDropPage() {
 
         {/* TOOLS DIRECTORY & SORT CONTROLS */}
         <section className="mt-10">
-          <div className="relative z-30 mb-5 flex flex-wrap items-center justify-between gap-4">
+          <div className="relative z-10 mb-5 flex flex-wrap items-center justify-between gap-4">
             <div>
               <h2 className="text-xl font-bold text-[#001F3F]">
                 Tools Near You

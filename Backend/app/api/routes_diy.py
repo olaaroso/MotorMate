@@ -2142,7 +2142,7 @@ async def approve_rental_request(
         ).isoformat()
 
         deposit_amount = float(rental_request.get("deposit") or 0)
-        await rental_requests_collection.update_one(
+        approval_result = await rental_requests_collection.update_one(
             {
                 "_id": ObjectId(request_id),
                 "owner_id": owner_id,
@@ -2162,6 +2162,12 @@ async def approve_rental_request(
                 }
             },
         )
+        if approval_result.modified_count != 1:
+            raise HTTPException(
+                status_code=409,
+                detail="Rental status changed. Please refresh and try again.",
+            )
+
 
         # Reject only pending requests that overlap the
         # newly approved reservation. Non-overlapping
@@ -2184,12 +2190,13 @@ async def approve_rental_request(
                 "$set": {
                     "status": "rejected",
                     "rejected_at": approved_at,
-                    "rejection_reason"
-                    "payment_status": "hold_voided", "deposit_status": "voided" (
+                    "rejection_reason": (
                         "This request overlaps dates "
                         "that were approved for "
                         "another renter."
                     ),
+                    "payment_status": "hold_voided",
+                    "deposit_status": "voided",
                 }
             },
         )
