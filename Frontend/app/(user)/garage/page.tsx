@@ -534,7 +534,7 @@ export default function GaragePage() {
 
         {modalType !== null && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
-              <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+              <div className="viewport-panel w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
                 <div className="flex items-center justify-between border-b border-slate-100 pb-4">
                   <div className="flex items-center gap-2">
                     {activeTab === "vin" ? (
@@ -765,7 +765,7 @@ function GarageSummary({
   estimatedRepairTotal: number;
 }) {
   return (
-      <section className="mt-8 grid grid-cols-1 gap-4 md:grid-cols-3">
+      <section className="mt-5 grid gap-2 sm:grid-cols-3 sm:gap-4">
         <GarageSummaryCard
             label="Vehicles"
             value={vehicleCount.toString()}
@@ -810,17 +810,17 @@ function GarageSummaryCard({
   icon: ElementType;
 }) {
   return (
-      <div className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:shadow-md">
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#001F3F]/5 text-[#001F3F]">
+      <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2 sm:p-4">
+        <div className="hidden xl:flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#001F3F]/5 text-[#001F3F]">
           <Icon size={22} />
         </div>
 
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+        <div className="flex flex-1 items-center justify-between gap-2 sm:block">
+          <p className="text-sm font-medium text-slate-600">
             {label}
           </p>
-          <p className="mt-1 text-2xl font-bold text-slate-900">{value}</p>
-          <p className="mt-0.5 text-xs text-slate-500">{description}</p>
+          <p className="text-lg font-semibold tabular-nums sm:mt-1 sm:text-2xl text-slate-900">{value}</p>
+          <p className="mt-0.5 hidden text-xs text-slate-600 sm:block">{description}</p>
         </div>
       </div>
   );

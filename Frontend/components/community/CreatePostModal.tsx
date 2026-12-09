@@ -93,7 +93,7 @@ export default function CreatePostModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="create-post-title"
-        className="max-h-[calc(100vh-2rem)] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl"
+        className="max-h-[calc(100dvh_-_2rem)] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl"
       >
         <div className="flex items-center justify-between border-b border-slate-100 pb-4">
           <div className="flex items-center gap-2">

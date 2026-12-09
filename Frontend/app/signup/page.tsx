@@ -88,15 +88,15 @@ export default function SignupPage() {
     <main className="min-h-screen bg-white lg:grid lg:grid-cols-[54%_46%]">
 
       {/* LEFT SIDE */}
-      <section className="flex min-h-screen items-center justify-center bg-white px-8 py-10">
+      <section className="flex min-h-screen items-center justify-center bg-white px-5 sm:px-8 py-10">
         <div className="w-full max-w-[590px]">
 
           {/* Heading */}
-          <h1 className="font-serif text-5xl font-normal text-black">
+          <h1 className="text-3xl font-semibold tracking-tight text-[#001F3F] sm:text-4xl">
             Let&apos;s Get Started
           </h1>
 
-          <div className="mt-5 text-center font-serif text-3xl leading-tight text-black">
+          <div className="mt-5 text-center font-medium text-xl sm:text-2xl leading-tight text-black">
             <p>Your Garage,</p>
             <p className="ml-28">Upgraded.</p>
           </div>
@@ -128,7 +128,7 @@ export default function SignupPage() {
                 name="phone"
                 type="tel"
                 required
-                className="h-[48px] w-full rounded-lg bg-[#D9D9D9] px-3 text-black outline-none"
+                className="h-[48px] w-full rounded-lg border border-slate-300 bg-slate-50 px-3 text-black outline-none focus:ring-2 focus:ring-[#001F3F]"
               />
             </div>
 
@@ -146,7 +146,7 @@ export default function SignupPage() {
                 name="email"
                 type="email"
                 required
-                className="h-[48px] w-full rounded-lg bg-[#D9D9D9] px-3 text-black outline-none"
+                className="h-[48px] w-full rounded-lg border border-slate-300 bg-slate-50 px-3 text-black outline-none focus:ring-2 focus:ring-[#001F3F]"
               />
             </div>
 
@@ -165,7 +165,7 @@ export default function SignupPage() {
                 type="password"
                 required
                 minLength={6}
-                className="h-[48px] w-full rounded-lg bg-[#D9D9D9] px-3 text-black outline-none"
+                className="h-[48px] w-full rounded-lg border border-slate-300 bg-slate-50 px-3 text-black outline-none focus:ring-2 focus:ring-[#001F3F]"
               />
             </div>
 
@@ -184,7 +184,7 @@ export default function SignupPage() {
                 type="password"
                 required
                 minLength={6}
-                className="h-[48px] w-full rounded-lg bg-[#D9D9D9] px-3 text-black outline-none"
+                className="h-[48px] w-full rounded-lg border border-slate-300 bg-slate-50 px-3 text-black outline-none focus:ring-2 focus:ring-[#001F3F]"
               />
             </div>
 
@@ -196,7 +196,7 @@ export default function SignupPage() {
                 individual or as a business/mechanic?
               </p>
 
-              <div className="mt-2 flex gap-14 text-xs text-black">
+              <div className="mt-2 flex flex-wrap gap-5 sm:gap-14 text-xs text-black">
                 <label className="flex cursor-pointer items-center gap-1">
                   <input
                     type="radio"
@@ -232,7 +232,7 @@ export default function SignupPage() {
             <button
               type="submit"
               disabled={loading}
-              className="mt-4 h-[54px] w-full rounded-lg bg-[#002C5A] text-2xl text-white shadow-lg transition hover:bg-[#00386f] disabled:cursor-not-allowed disabled:opacity-60"
+              className="mt-4 h-[54px] w-full rounded-lg bg-[#002C5A] text-base font-semibold text-white transition hover:bg-[#00386f] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {loading ? "Creating Account..." : "Sign Up"}
             </button>

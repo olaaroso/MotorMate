@@ -149,7 +149,7 @@ export default function UserMenu() {
         </button>
 
         {open && (
-            <div className="absolute right-0 z-50 mt-3 w-77.5 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_20px_60px_rgba(15,23,42,0.18)]">
+            <div className="portal-menu absolute right-0 z-50 mt-3 w-77.5 rounded-xl border border-slate-200 bg-white shadow-md">
               <div className="flex gap-3 px-4 py-4">
                 {profileImage ? (
                     <img

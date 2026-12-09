@@ -850,7 +850,7 @@ export default function MechanicShopPage() {
 
           {showCustomModal && (
               <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm">
-                <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
+                <div className="viewport-panel w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
                   <h3 className="text-xl font-bold text-[#001F3F]">Add Custom Service</h3>
                   <p className="mt-1 text-sm text-slate-500">
                     Add a repair or maintenance service not already listed.
@@ -1011,7 +1011,7 @@ export default function MechanicShopPage() {
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
               <form
                   onSubmit={handleDeleteShopAccount}
-                  className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl"
+                  className="viewport-panel w-full max-w-md rounded-2xl bg-white p-6 shadow-xl"
               >
                 <div className="flex h-12 w-12 items-center justify-center rounded-full bg-red-50 text-red-600">
                   <Trash2 size={22} />

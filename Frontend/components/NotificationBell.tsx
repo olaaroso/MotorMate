@@ -192,7 +192,7 @@ export default function NotificationBell({
             </button>
 
             {isOpen && (
-                <div className="absolute right-0 top-full z-50 mt-2 w-80 rounded-xl border border-slate-200 bg-white p-4 shadow-xl ring-1 ring-black/5">
+                <div className="portal-menu absolute right-0 top-full z-50 mt-2 w-80 rounded-xl border border-slate-200 bg-white p-4 shadow-xl ring-1 ring-black/5">
                     <div className="mb-3 flex items-center justify-between">
                         <h3 className="text-sm font-semibold text-[#001F3F]">
                             Notifications
@@ -258,7 +258,7 @@ export default function NotificationBell({
                                         onClick={() => void handleClear(alert)}
                                         aria-label={`Clear notification: ${alert.title}`}
                                         title="Clear"
-                                        className="absolute right-2 top-2.5 rounded-md p-1 text-slate-400 opacity-0 transition hover:bg-white hover:text-red-600 focus:opacity-100 group-hover:opacity-100"
+                                        className="absolute right-2 top-2.5 rounded-md p-2 text-slate-500 transition hover:text-red-600 focus:opacity-100 group-hover:opacity-100"
                                     >
                                         <X size={14} />
                                     </button>

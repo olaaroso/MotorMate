@@ -656,7 +656,7 @@ export default function ToolDropPage() {
             </button>
           </div>
 
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-5">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
             {CATEGORIES.map((category) => {
               const Icon = category.icon;
               const isSelected = selectedCategory === category.name;
@@ -736,7 +736,7 @@ export default function ToolDropPage() {
                         className="fixed inset-0 z-40"
                         onClick={() => setShowFilters(false)}
                     />
-                    <div className="absolute right-0 top-full z-50 mt-2 min-w-[270px] overflow-hidden rounded-xl border border-gray-200 bg-white py-1.5 shadow-2xl">
+                    <div className="absolute right-0 top-full z-50 mt-2 w-[min(270px,calc(100vw_-_3rem))] overflow-hidden rounded-xl border border-gray-200 bg-white py-1.5 shadow-2xl">
                       {SORT_OPTIONS.map((opt) => {
                         const isSelected = activeSortId === opt.id;
                         return (

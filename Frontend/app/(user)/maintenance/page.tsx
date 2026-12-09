@@ -358,7 +358,7 @@ function MaintenanceHubContent() {
                         </Link>
                     </div>
                 ) : (
-                    <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
                         {garageVehicles.map((car) => {
                             const id = car._id || car.id;
                             const title = `${car.year || ""} ${car.make || ""} ${car.model || ""}`.trim();
@@ -426,10 +426,10 @@ function MaintenanceHubContent() {
                 {/* GRID MODAL */}
                 {activeModalVehicle && (
                     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-                        <div className="relative w-full max-w-lg overflow-visible rounded-3xl bg-white p-6 shadow-2xl sm:p-8">
+                        <div className="relative viewport-panel w-full max-w-lg rounded-xl bg-white p-4 shadow-2xl sm:p-8">
                             <button
                                 onClick={() => setActiveModalVehicle(null)}
-                                className="absolute -right-3 -top-3 flex h-10 w-10 items-center justify-center rounded-full bg-red-500 text-white shadow-lg transition hover:bg-red-600 hover:scale-105"
+                                className="absolute right-2 top-2 flex h-10 w-10 items-center justify-center rounded-full bg-red-500 text-white shadow-lg transition hover:bg-red-600 hover:scale-105"
                                 aria-label="Close"
                             >
                                 <X size={20} strokeWidth={2.5} />
@@ -487,7 +487,7 @@ function MaintenanceHubContent() {
                                 <button
                                     onClick={handleSubmitQuestionnaire}
                                     disabled={savingData}
-                                    className="flex items-center gap-2 rounded-xl bg-emerald-500 px-8 py-3 font-semibold text-white shadow-md transition hover:bg-emerald-600 disabled:opacity-50"
+                                    className="flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 font-semibold text-white shadow-md transition hover:bg-emerald-600 disabled:opacity-50"
                                 >
                                     {savingData ? <Loader2 size={18} className="animate-spin" /> : null} Submit
                                 </button>
@@ -796,13 +796,13 @@ function MaintenanceHubContent() {
             {/* SINGLE PAGE QUESTIONNAIRE MODAL */}
             {showQuestionnaire && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-                    <div className="relative w-full max-w-lg overflow-visible rounded-3xl bg-white p-6 shadow-2xl sm:p-8">
+                    <div className="relative viewport-panel w-full max-w-lg rounded-xl bg-white p-4 shadow-2xl sm:p-8">
                         <button
                             onClick={() => {
                                 setShowQuestionnaire(false);
                                 if (vehicleId) router.replace(`/maintenance?vehicle=${vehicleId}`, { scroll: false });
                             }}
-                            className="absolute -right-3 -top-3 flex h-10 w-10 items-center justify-center rounded-full bg-red-500 text-white shadow-lg transition hover:bg-red-600 hover:scale-105"
+                            className="absolute right-2 top-2 flex h-10 w-10 items-center justify-center rounded-full bg-red-500 text-white shadow-lg transition hover:bg-red-600 hover:scale-105"
                             aria-label="Close"
                         >
                             <X size={20} strokeWidth={2.5} />
@@ -860,7 +860,7 @@ function MaintenanceHubContent() {
                             <button
                                 onClick={handleSubmitQuestionnaire}
                                 disabled={savingData}
-                                className="flex items-center gap-2 rounded-xl bg-emerald-500 px-8 py-3 font-semibold text-white shadow-md transition hover:bg-emerald-600 disabled:opacity-50"
+                                className="flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 font-semibold text-white shadow-md transition hover:bg-emerald-600 disabled:opacity-50"
                             >
                                 {savingData ? <Loader2 size={18} className="animate-spin" /> : null} Submit
                             </button>
