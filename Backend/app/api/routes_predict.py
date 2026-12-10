@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from app.core.database import db_instance
 from app.core.firebase_auth import require_firebase_user, require_matching_uid, optional_firebase_user
 from app.services.ml_service import predict_maintenance
+from app.services.maintenance_v2 import component_assessments, primary_forecast
 from app.services.maintenance_history import history_adjusted_prediction
 from app.services.vin_service import vin_decoder
 from app.services.powertrain import decoded_fields, resolve_powertrain
@@ -62,7 +63,7 @@ async def create_vehicle_prediction(
         recent_major_service=recent_major_service,
     )
     if prediction_results["status"] == "error":
-        raise HTTPException(status_code=500, detail="Inference failed")
+        prediction_results = {"model_version": None, "predictions": []}
 
     generated_at = datetime.now(timezone.utc).isoformat()
     vehicle_id = str(vehicle["_id"])
@@ -104,9 +105,11 @@ async def create_vehicle_prediction(
             "Model": model_name,
             "ModelYear": str(year),
         },
-        "mileage_analyzed": mileage,
+        "mileage_analyzed": adjusted["mileage"],
         "upcoming_repairs": adjusted["upcoming_repairs"],
-        "model_version": prediction_results["model_version"],
+        "model_version": adjusted["model_version"],
+        "forecast_available": adjusted["forecast_available"],
+        "score_kind": adjusted["score_kind"],
         "generated_at": generated_at,
         "prediction": adjusted,
     }
@@ -175,27 +178,14 @@ async def get_prediction(
         )
 
     fields = decoded_fields(vehicle_data)
-    prediction_results = await predict_maintenance(
-        powertrain=fields["powertrain"],
-        fuel_type=" ".join(str(fields.get(k) or "") for k in ("fuel_type", "secondary_fuel_type")),
-        make=vehicle_data.get("Make", "Unknown"),
-        model_name=vehicle_data.get("Model", "Unknown"),
-        year=year,
-        mileage=request.mileage,
-        driving_habits=driving_habits,
-        climate_condition=climate_condition,
-        primary_usage=primary_usage,
-        recent_major_service=recent_major_service,
-    )
-    if prediction_results["status"] == "error":
-        raise HTTPException(status_code=500, detail="Inference failed")
-    return {
-        "vehicle": vehicle_data,
-        "mileage_analyzed": request.mileage,
-        "upcoming_repairs": prediction_results["predictions"],
-        "model_version": prediction_results["model_version"],
-        "generated_at": datetime.now(timezone.utc).isoformat(),
-    }
+    assessment = component_assessments(
+        {**fields, "make": vehicle_data.get("Make"), "model": vehicle_data.get("Model"),
+         "year": vehicle_data.get("ModelYear"), "current_mileage": request.mileage,
+         "driving_habits": driving_habits, "climate_condition": climate_condition,
+         "primary_usage": primary_usage}, [], {"mileage": request.mileage})
+    return {"vehicle": vehicle_data, "mileage_analyzed": request.mileage,
+            **primary_forecast(assessment),
+            "generated_at": datetime.now(timezone.utc).isoformat()}
 
 
 @router.post("/vehicle/{vehicle_id}")

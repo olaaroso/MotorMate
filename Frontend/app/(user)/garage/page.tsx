@@ -1,5 +1,7 @@
 "use client";
 
+import { summarizeCosts, summaryCost, type CostSummary } from "@/lib/repairCosts";
+
 import { authenticatedFetch } from "@/lib/authenticatedFetch";
 import {
   useCallback,
@@ -124,7 +126,7 @@ function getVehicleId(vehicle: Vehicle) {
 export default function GaragePage() {
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [predictions, setPredictions] = useState<
-      Record<string, PredictionItem | null>
+      Record<string, PredictionItem[]>
   >({});
   const [garageLoading, setGarageLoading] = useState(true);
 
@@ -363,46 +365,19 @@ export default function GaragePage() {
   }, []);
 
   const handlePredictionUpdated = useCallback(
-      (vehicleId: string, prediction: PredictionItem | null) => {
-        setPredictions((previous) => {
-          const current = previous[vehicleId];
-
-          if (
-              current?.part === prediction?.part &&
-              current?.probability === prediction?.probability &&
-              current?.estimated_cost === prediction?.estimated_cost
-          ) {
-            return previous;
-          }
-
-          if (current === null && prediction === null) {
-            return previous;
-          }
-
-          return {
-            ...previous,
-            [vehicleId]: prediction,
-          };
+      (vehicleId: string, items: PredictionItem[]) => {
+        setPredictions(previous => {
+          if (JSON.stringify(previous[vehicleId] ?? []) === JSON.stringify(items)) return previous;
+          return {...previous, [vehicleId]: items};
         });
-      },
-      []
+      }, []
   );
 
   const predictionSummary = useMemo(() => {
-    const loadedPredictions = Object.values(predictions).filter(
-        (prediction): prediction is PredictionItem => Boolean(prediction)
-    );
-
-    const alerts = loadedPredictions.filter(
-        (prediction) => prediction.part !== "None expected soon"
-    ).length;
-
-    const estimatedRepairs = loadedPredictions.reduce(
-        (total, prediction) => total + Number(prediction.estimated_cost || 0),
-        0
-    );
-
-    return { alerts, estimatedRepairs };
+    const lists = Object.values(predictions).map(items => items.filter(p => p.part !== "None expected soon"));
+    const flagged = lists.flat();
+    return {alerts: lists.filter(items => items.length > 0).length,
+            costs: summarizeCosts(flagged)};
   }, [predictions]);
 
   return (
@@ -432,7 +407,7 @@ export default function GaragePage() {
             <GarageSummary
                 vehicleCount={vehicles.length}
                 maintenanceAlerts={predictionSummary.alerts}
-                estimatedRepairTotal={predictionSummary.estimatedRepairs}
+                costs={predictionSummary.costs}
             />
         )}
 
@@ -758,11 +733,11 @@ export default function GaragePage() {
 function GarageSummary({
                          vehicleCount,
                          maintenanceAlerts,
-                         estimatedRepairTotal,
+                         costs,
                        }: {
   vehicleCount: number;
   maintenanceAlerts: number;
-  estimatedRepairTotal: number;
+  costs: CostSummary;
 }) {
   return (
       <section className="mt-5 grid gap-2 sm:grid-cols-3 sm:gap-4">
@@ -786,12 +761,8 @@ function GarageSummary({
 
         <GarageSummaryCard
             label="Estimated Repairs"
-            value={
-              estimatedRepairTotal > 0
-                  ? `$${estimatedRepairTotal.toLocaleString()}`
-                  : "$0"
-            }
-            description="Based on loaded predictions"
+            value={summaryCost(costs)}
+            description="Sum of standalone replacement budgets from loaded forecasts"
             icon={CircleDollarSign}
         />
       </section>

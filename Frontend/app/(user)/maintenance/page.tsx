@@ -1,5 +1,7 @@
 "use client";
 
+import { repairCost, validBand, formatBand, summarizeCosts, summaryCost, type CostEstimate } from "@/lib/repairCosts";
+
 import { authenticatedFetch } from "@/lib/authenticatedFetch";
 import { useEffect, useState, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
@@ -30,6 +32,7 @@ import { createCarImage } from "@/lib/carImage";
 const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 
 interface ScheduledReplacement {
+    last_service?: string | null;
     part: string;
     detail: string;
     status: string;
@@ -39,7 +42,10 @@ interface ScheduledReplacement {
 interface PredictionItem {
     part: string;
     probability: number;
-    estimated_cost: number;
+    estimated_cost: number | null;
+    cost_estimate?: CostEstimate | null;
+    maintenance_score: number;
+    detail?: string;
 }
 
 interface ApiVehicle {
@@ -99,6 +105,8 @@ function MaintenanceHubContent() {
     const [recentlyServiced, setRecentlyServiced] = useState<{part: string; service_date: string; mileage: number}[]>([]);
     const [predictions, setPredictions] = useState<PredictionItem[]>([]);
     const [scheduled, setScheduled] = useState<ScheduledReplacement[]>([]);
+    const [forecastUnavailable, setForecastUnavailable] = useState(false);
+    const [unassessedCount, setUnassessedCount] = useState(0);
     const [powertrain, setPowertrain] = useState("unknown");
     const [hasForecast, setHasForecast] = useState(false);
     const [garageVehicles, setGarageVehicles] = useState<ApiVehicle[]>([]);
@@ -194,8 +202,10 @@ function MaintenanceHubContent() {
                 const upcoming: PredictionItem[] = data.prediction?.upcoming_repairs || [];
                 setPredictions(upcoming);
                 setScheduled(data.prediction?.scheduled_replacements || []);
+                setForecastUnavailable(data.prediction?.forecast_available === false);
+                setUnassessedCount(data.prediction?.unassessed_count || 0);
                 setPowertrain(data.powertrain || data.prediction?.powertrain || thisCar?.powertrain || "unknown");
-                setHasForecast(Boolean(data.prediction));
+                setHasForecast(Boolean(data.prediction) && data.prediction.forecast_available !== false);
                 setRecentlyServiced(data.prediction?.recently_serviced || []);
 
                 fetch(`https://api.nhtsa.gov/recalls/recallsByVehicle?make=${make}&model=${model}&modelYear=${year}`)
@@ -309,8 +319,10 @@ function MaintenanceHubContent() {
                     }));
                     setPredictions(data.prediction?.upcoming_repairs || []);
                     setScheduled(data.prediction?.scheduled_replacements || []);
+                    setForecastUnavailable(data.prediction?.forecast_available === false);
+                setUnassessedCount(data.prediction?.unassessed_count || 0);
                     setPowertrain(data.powertrain || data.prediction?.powertrain || "unknown");
-                    setHasForecast(Boolean(data.prediction));
+                    setHasForecast(Boolean(data.prediction) && data.prediction.forecast_available !== false);
                     setRecentlyServiced(data.prediction?.recently_serviced || []);
                 }
 
@@ -689,37 +701,53 @@ function MaintenanceHubContent() {
                         {recentlyServiced.length > 0 && (
                             <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
                                 <h2 className="font-bold text-emerald-900">Recently serviced</h2>
-                                <p className="mt-1 text-sm text-emerald-800">These model recommendations are temporarily deferred based on your recorded service history (up to 90 days and 3,000 miles). This is not a guarantee of part condition.</p>
+                                <p className="mt-1 text-sm text-emerald-800">Recorded recent service is shown for reference. The component model independently recalculates inspection priority from available history.</p>
                                 {recentlyServiced.map(item => <div key={item.part} className="mt-3 text-sm text-emerald-900"><strong>{item.part}</strong> — {item.service_date} · {item.mileage.toLocaleString()} miles</div>)}
                             </div>
                         )}
                         {powertrain !== "unknown" && <p className="text-sm font-semibold capitalize text-slate-600">Powertrain: {powertrain}</p>}
-                        {scheduled.length > 0 && (
+                        {scheduled.some(item => item.status !== "due" && (item.source || item.last_service)) && (
+                            <details className="rounded-2xl border border-slate-200 bg-white p-5">
+                                <summary className="cursor-pointer font-semibold text-slate-900">Routine service history &amp; upcoming intervals</summary>
+                                <p className="mt-2 text-sm text-slate-500">Recorded services and manufacturer guidance, separate from predicted component wear.</p>
+                                {scheduled.filter(item => item.status !== "due" && (item.source || item.last_service)).map(item => <div key={item.part} className="mt-3 rounded-xl border border-slate-200 p-4">
+                                    <h3 className="font-semibold text-slate-900">{item.part}</h3>
+                                    {item.last_service && <p className="text-sm text-slate-600">Last service: {item.last_service}</p>}
+                                    <p className="text-sm text-slate-600">{item.detail}</p>
+                                    {item.source && <a href={item.source} target="_blank" rel="noreferrer" className="text-xs underline text-slate-500">Manufacturer guidance</a>}
+                                </div>)}
+                            </details>
+                        )}
+                        {scheduled.some(item => item.status === "due") && (
                             <div className="rounded-2xl border border-slate-200 bg-white p-5">
-                                <h2 className="text-xl font-bold text-[#001F3F]">Routine replacements</h2>
+                                <h2 className="text-xl font-bold text-[#001F3F]">Scheduled maintenance due</h2>
                                 <p className="mt-1 text-sm text-slate-500">Schedule-based guidance, not AI failure predictions.</p>
-                                {scheduled.map(item => <div key={item.part} className="mt-3 rounded-xl border border-slate-200 p-4">
+                                {scheduled.filter(item => item.status === "due").map(item => <div key={item.part} className="mt-3 rounded-xl border border-slate-200 p-4">
                                     <h3 className="font-semibold text-slate-900">{item.part}</h3>
                                     <p className="text-sm text-slate-600">{item.detail}</p>
                                     {item.source && <a href={item.source} target="_blank" rel="noreferrer" className="text-xs underline text-slate-500">Manufacturer schedule</a>}
                                 </div>)}
                             </div>
                         )}
-                        {powertrain === "electric" && <p className="text-sm text-slate-500">EV failure forecasts are limited to supported components; traction battery health is not predicted.</p>}
+                        <h2 className="text-xl font-bold text-[#001F3F]">Upcoming maintenance</h2>
+                        {hasForecast && predictions.length > 0 && <p className="text-sm text-slate-600">Total standalone replacement budget: <strong>{summaryCost(summarizeCosts(predictions))}</strong>. Actual combined repair prices may differ.</p>}
+                        <p className="text-sm text-slate-500">Maintenance scores (0–100) are experimental inspection-priority estimates trained on simulated data, not failure probabilities or diagnoses. Follow the manufacturer schedule and actual component condition.</p>
+                        {unassessedCount > 0 && <p className="text-sm text-amber-700">Some supported components could not be assessed.</p>}
+                        {(["electric", "hybrid"].includes(powertrain)) && <p className="text-sm text-slate-500">High-voltage system condition requires vehicle-specific diagnostics.</p>}
                         {predictions.length === 0 || predictions[0]?.part === "None expected soon" ? (
                             <div className="flex flex-col items-center justify-center rounded-2xl border border-emerald-200 bg-emerald-50 p-12 text-center shadow-sm">
                                 <CheckCircle size={48} className="text-emerald-500 mb-4" />
-                                <h2 className="text-2xl font-bold text-emerald-900">{hasForecast ? "No immediate predicted repairs" : "No maintenance forecast yet"}</h2>
+                                <h2 className="text-2xl font-bold text-emerald-900">{forecastUnavailable ? "Maintenance forecast unavailable" : hasForecast ? "No additional maintenance flagged" : "No maintenance forecast yet"}</h2>
                                 <p className="mt-2 text-emerald-700 max-w-lg">
-                                    {hasForecast ? "No supported repair estimates exceed the current threshold after service history adjustment. This does not establish vehicle condition." : "Run diagnostics from your garage to generate a forecast."}
+                                    {forecastUnavailable ? "The model could not assess this vehicle. Verify vehicle details and retry diagnostics." : hasForecast ? "No supported component crossed the inspection threshold. This does not establish vehicle condition." : "Run diagnostics from your garage to generate a forecast."}
                                 </p>
                             </div>
                         ) : (
                             <>
                                 {predictions.map((pred, idx) => {
-                                    const prob = Math.round(pred.probability * 100);
-                                    const isHighRisk = prob >= 75;
-                                    const isMedRisk = prob >= 60 && prob < 75;
+                                    const prob = Math.round(pred.maintenance_score ?? pred.probability * 100);
+                                    const isHighRisk = prob >= 80;
+                                    const isMedRisk = prob >= 65 && prob < 80;
 
                                     return (
                                         <div key={idx} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:shadow-md">
@@ -733,17 +761,23 @@ function MaintenanceHubContent() {
                                                             <span className={`inline-block rounded-full px-3 py-1.5 text-center text-[11px] font-bold leading-tight ${
                                                                 isHighRisk ? "bg-red-50 text-red-700" : isMedRisk ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-700"
                                                             }`}>
-                                {isHighRisk ? <>Immediate<br/>Attention</> : isMedRisk ? <>Monitor<br/>Closely</> : <>Upcoming<br/>Maintenance</>}
+                                {isHighRisk ? <>High<br/>Priority</> : isMedRisk ? <>Moderate<br/>Priority</> : <>Monitor<br/>Closely</>}
                               </span>
                                                         </div>
                                                         <p className="mt-4 text-sm text-slate-500">
-                                                            Estimated standard<br/>replacement cost: <span className="font-bold text-slate-900">${pred.estimated_cost}</span>
+                                                            Estimated replacement budget: <span className="font-bold text-slate-900">{repairCost(pred)}</span>
+                                                            {pred.cost_estimate && <span className="mt-1 block text-xs text-slate-500">
+                                                                {pred.cost_estimate.scope === "vehicle_reference" ? "Model/year reference" : "US reference estimate"} · {pred.cost_estimate.job}
+                                                                <a href={pred.cost_estimate.source} target="_blank" rel="noreferrer" className="ml-1 underline">Source</a>
+                                                            </span>}
+                                                            {validBand(pred.cost_estimate?.parts) && validBand(pred.cost_estimate?.labor) && <span className="mt-1 block text-xs text-slate-500">Parts {formatBand(pred.cost_estimate.parts)} · Labor {formatBand(pred.cost_estimate.labor)}</span>}
+                                                            <span className="mt-1 block text-xs text-slate-500">If replacement is confirmed; actual quantity, fitment and shop rates vary.</span>
                                                         </p>
                                                     </div>
 
                                                     {/* Right Column: Wide Risk Bar */}
                                                     <div className="flex-1 w-full pt-1">
-                                                        <p className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-400">Risk Assessment</p>
+                                                        <p className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-400">Maintenance Score · {prob}/100</p>
                                                         <div className="h-3 w-full overflow-hidden rounded-full bg-slate-100 shadow-inner">
                                                             <div
                                                                 className={`h-full rounded-full transition-all duration-1000 ${isHighRisk ? "bg-red-500" : isMedRisk ? "bg-amber-500" : "bg-emerald-500"}`}
@@ -759,9 +793,9 @@ function MaintenanceHubContent() {
                                                 <div className="flex gap-3">
                                                     <Info className="shrink-0 text-[#001F3F] mt-0.5" size={18} />
                                                     <div>
-                                                        <p className="text-sm font-semibold text-slate-900">Pro Tip</p>
+                                                        <p className="text-sm font-semibold text-slate-900">Assessment details</p>
                                                         <p className="mt-1 text-sm text-slate-600 leading-relaxed">
-                                                            {getProTip(pred.part)}
+                                                            {pred.detail || getProTip(pred.part)}
                                                         </p>
                                                     </div>
                                                 </div>
@@ -776,7 +810,7 @@ function MaintenanceHubContent() {
                                         <div>
                                             <h3 className="text-xl font-bold">Ready to take care of this?</h3>
                                             <p className="mt-2 text-sm text-blue-100/80 max-w-md leading-relaxed">
-                                                Don't let these issues turn into costly repairs. Find a trusted local mechanic to inspect your {vehicleDetails?.make} {vehicleDetails?.model}.
+                                                A mechanic can inspect the flagged components on your {vehicleDetails?.make} {vehicleDetails?.model}.
                                             </p>
                                         </div>
                                         <Link

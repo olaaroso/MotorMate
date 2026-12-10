@@ -80,6 +80,15 @@ type ServiceForm = {
   notes: string;
 };
 
+function routineTasks(powertrain: string): string[] {
+  return ["Tire Rotation", "Wheel Alignment", "Wheel Balancing", "Brake Inspection",
+    "Brake Fluid Check", "Brake Fluid Change", "Cabin Air Filter Replacement",
+    "Windshield Wiper Blades Replacement", "General Inspection",
+    ...(["gasoline", "diesel", "hybrid", "hybrid_gasoline", "hybrid_diesel"].includes(powertrain)
+      ? ["Oil Change", "Engine Air Filter Replacement", "Transmission Fluid Change", "Engine Coolant Change"] : []),
+  ];
+}
+
 function todayString() {
   return new Date().toISOString().slice(0, 10);
 }
@@ -311,6 +320,7 @@ export default function ServiceHistory({
 
     setForm((previous) => ({
       ...previous,
+      ...(name === "recordType" && value !== previous.recordType ? { title: "", partName: "" } : {}),
       [name]: value,
     }));
   };
@@ -679,7 +689,7 @@ export default function ServiceHistory({
       </div>
 
       {modalOpen && createPortal(
-        <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-hidden overscroll-none bg-black/50 p-3 backdrop-blur-sm sm:p-4">
+        <div className="mm-service-dialog fixed inset-0 z-[100] flex items-center justify-center overflow-hidden overscroll-none bg-black/50 p-3 backdrop-blur-sm sm:p-4">
           <div role="dialog" aria-modal="true" aria-label={editingRecord ? "Edit service record" : "Record completed service"}
             className="flex max-h-[calc(100dvh_-_2rem)] w-full max-w-xl flex-col overflow-hidden rounded-2xl bg-white p-4 shadow-2xl sm:p-6">
             <div className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-100 pb-4">
@@ -721,21 +731,27 @@ export default function ServiceHistory({
                 </select>
               </div>
 
-              <div>
-                <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                  Service / Task
-                </label>
-
-                <input
-                  name="title"
-                  type="text"
-                  value={form.title}
-                  onChange={handleFormChange}
-                  placeholder={effectivePowertrain === "electric" ? "e.g. Cabin Air Filter Replacement" : "e.g. Brake Pad Replacement"}
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#001F3F] focus:ring-2 focus:ring-[#001F3F]/10"
-                  required
-                />
-              </div>
+              {form.recordType === "maintenance" ? (
+                <div>
+                  <label htmlFor="routine-task" className="text-xs font-semibold uppercase tracking-wide text-slate-600">Maintenance service</label>
+                  <select id="routine-task" name="title" value={form.title} onChange={handleFormChange}
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#001F3F] focus:ring-2 focus:ring-[#001F3F]/10" required>
+                    <option value="" disabled>Select maintenance service</option>
+                    {editingRecord?.record_type === "maintenance" && editingRecord.title && !routineTasks(effectivePowertrain).includes(editingRecord.title) && (
+                      <option value={editingRecord.title}>{editingRecord.title} (existing record)</option>
+                    )}
+                    {routineTasks(effectivePowertrain).map(task => <option key={task} value={task}>{task}</option>)}
+                  </select>
+                  <p className="mt-1 text-xs text-slate-500">Routine service updates applicable reminders without resetting component wear. Use Part Replacement when a new component was installed.</p>
+                </div>
+              ) : (
+                <div>
+                  <label htmlFor="replacement-title" className="text-xs font-semibold uppercase tracking-wide text-slate-600">Service / Task</label>
+                  <input id="replacement-title" name="title" type="text" value={form.title} onChange={handleFormChange}
+                    placeholder="e.g. Brake Pad Replacement"
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-[#001F3F] focus:ring-2 focus:ring-[#001F3F]/10" required />
+                </div>
+              )}
 
               {form.recordType === "part_replacement" && (
                 <div>
@@ -872,7 +888,7 @@ export default function ServiceHistory({
         </div>, document.body
       )}
       {pendingMileageUpdate !== null && createPortal(
-        <div className="fixed inset-0 z-[110] flex items-center justify-center overflow-hidden overscroll-none bg-black/50 p-4 backdrop-blur-sm">
+        <div className="mm-service-dialog fixed inset-0 z-[110] flex items-center justify-center overflow-hidden overscroll-none bg-black/50 p-4 backdrop-blur-sm">
           <div role="dialog" aria-modal="true" aria-label="Update vehicle mileage" className="max-h-[calc(100dvh_-_2rem)] w-full max-w-md overflow-y-auto overscroll-contain rounded-2xl bg-white p-6 shadow-2xl">
             <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-[#001F3F]">
               <Gauge size={20} />

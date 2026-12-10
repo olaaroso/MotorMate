@@ -38,11 +38,13 @@ async def test_ml_prediction_route(mocker):
     assert data["mileage_analyzed"] == 125000
     assert "upcoming_repairs" in data
     assert isinstance(data["upcoming_repairs"], list)
+    assert data["forecast_available"]
+    assert data["model_version"] == "maintenance-mlp-v2-experimental"
     
     # Print the network's actual predictions to the console so we can verify them
     print(f"\n--- PYTORCH PREDICTIONS FOR 125k MILES ---")
     for repair in data["upcoming_repairs"]:
-        print(f"Part: {repair['part']} | Prob: {repair['probability']} | Cost: ${repair['estimated_cost']}")
+        print(f"Part: {repair['part']} | Score: {repair['maintenance_score']}/100 | Cost: ${repair['estimated_cost']}")
     print("------------------------------------------")
 
 
@@ -71,7 +73,11 @@ async def test_vehicle_prediction_is_saved_for_frontend(mocker):
         ),
     )
 
-    mocker.patch("app.api.routes_predict.history_adjusted_prediction", new=AsyncMock(side_effect=lambda database, vehicle, snapshot: snapshot))
+    primary = [{"part": "Tires", "maintenance_score": 76, "probability": .76, "estimated_cost": None}]
+    mocker.patch("app.api.routes_predict.history_adjusted_prediction", new=AsyncMock(
+        side_effect=lambda database, vehicle, snapshot: {**snapshot, "upcoming_repairs": primary,
+            "legacy_upcoming_repairs": snapshot["upcoming_repairs"], "forecast_available": True,
+            "score_kind": "experimental_inspection_priority", "model_version": "maintenance-mlp-v2-experimental"}))
 
     result = await create_vehicle_prediction(
         vehicle=vehicle,
@@ -87,9 +93,12 @@ async def test_vehicle_prediction_is_saved_for_frontend(mocker):
     )
 
     assert result["vehicle_id"] == vehicle_id
-    assert result["prediction"]["upcoming_repairs"] == repairs
+    assert result["prediction"]["upcoming_repairs"] == primary
+    assert result["upcoming_repairs"] == primary
+    assert result["prediction"]["legacy_upcoming_repairs"] == repairs
     collection.update_one.assert_awaited_once()
     assert collection.update_one.await_args.args[0] == {"_id": object_id, "owner_id": "owner-1"}
     update = collection.update_one.await_args.args[1]["$set"]
     assert update["maintenance_model_profile"]["vehicle_id"] == vehicle_id
     assert update["maintenance_prediction"]["mileage"] == 80000
+    assert update["maintenance_prediction"]["upcoming_repairs"] == repairs

@@ -1,5 +1,7 @@
 "use client";
 
+import { summarizeCosts, combineCosts, summaryCost, type CostSummary, type CostEstimate } from "@/lib/repairCosts";
+
 import { authenticatedFetch } from "@/lib/authenticatedFetch";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
@@ -28,14 +30,16 @@ type DashboardVehicle = {
   maintenance: string;
   score: number;
   forecast: "missing" | "failed" | "saved";
-  estimatedCost: number | null;
+  costs: CostSummary;
   hasAlert: boolean;
 };
 
 type PredictionItem = {
   part: string;
   probability: number;
-  estimated_cost: number;
+  estimated_cost: number | null;
+  cost_estimate?: CostEstimate | null;
+  maintenance_score: number;
 };
 
 type ApiVehicle = {
@@ -114,7 +118,7 @@ export default function DashboardPage() {
               let maintenance = "No forecast yet";
               let score = 0;
               let forecast: DashboardVehicle["forecast"] = "missing";
-              let estimatedCost: number | null = null;
+              let costs = summarizeCosts([]);
               let hasAlert = false;
 
               if (vehicleId) {
@@ -128,30 +132,30 @@ export default function DashboardPage() {
                   if (!predictionResponse.ok) throw new Error("Prediction request failed");
                   const predictionData = await predictionResponse.json();
                   const savedPrediction = predictionData.prediction;
-                  if (savedPrediction) forecast = "saved";
+                  if (savedPrediction) forecast = savedPrediction.forecast_available === false ? "failed" : "saved";
                   const upcoming: PredictionItem[] =
-                      savedPrediction?.upcoming_repairs || [];
+                      (savedPrediction?.upcoming_repairs || []).filter((p: PredictionItem) => p.part !== "None expected soon");
                   const recentlyServiced: unknown[] =
                       savedPrediction?.recently_serviced || [];
                   const topPrediction = upcoming[0];
                   if (topPrediction) {
                     if (topPrediction.part === "None expected soon") {
                       maintenance = "No current alerts";
-                      estimatedCost = 0;
+                      costs = summarizeCosts([]);
                     } else {
                       maintenance = topPrediction.part;
-                      score = Math.round(topPrediction.probability * 100);
-                      estimatedCost = Number(
-                          topPrediction.estimated_cost || 0
-                      );
+                      score = Math.round(topPrediction.maintenance_score ?? topPrediction.probability * 100);
+                      costs = summarizeCosts(upcoming);
                       hasAlert = true;
                     }
+                  } else if (savedPrediction?.forecast_available === false) {
+                    maintenance = "Forecast unavailable";
                   } else if (savedPrediction) {
                     maintenance =
                         recentlyServiced.length > 0
                             ? "Recently serviced"
                             : "No current alerts";
-                    estimatedCost = null;
+                    costs = summarizeCosts([]);
                   }
                 } catch (error) {
                   if (signal.aborted) throw error;
@@ -170,7 +174,7 @@ export default function DashboardPage() {
                 maintenance,
                 forecast,
                 score,
-                estimatedCost,
+                costs,
                 hasAlert,
               };
             })
@@ -199,11 +203,7 @@ export default function DashboardPage() {
   );
 
   const estimatedRepairs = useMemo(
-      () =>
-          maintenanceAlerts.reduce(
-              (sum, vehicle) => sum + (vehicle.estimatedCost ?? 0),
-              0
-          ),
+      () => combineCosts(maintenanceAlerts.map(vehicle => vehicle.costs)),
       [maintenanceAlerts]
   );
 
@@ -247,7 +247,7 @@ export default function DashboardPage() {
                 {[
                   ["Vehicles", vehicles.length],
                   ["Alerts", saved ? maintenanceAlerts.length : "—"],
-                  ["Est. repairs", saved ? `$${estimatedRepairs.toLocaleString()}` : "—"],
+                  ["Repair budget", saved ? summaryCost(estimatedRepairs) : "—"],
                 ].map(([label, value]) => (
                   <div key={label} className="px-1">
                     <dt className="text-xs font-medium text-slate-600 sm:text-sm">{label}</dt>
@@ -255,6 +255,7 @@ export default function DashboardPage() {
                   </div>
                 ))}
               </dl>
+              {estimatedRepairs.missing > 0 && <p className="mt-2 text-xs text-slate-500">Some flagged components have no cost estimate; quotes are needed.</p>}
               {saved < vehicles.length && (
                 <p className="mt-2 text-sm text-slate-600">
                   Estimates include {saved} of {vehicles.length} vehicles.
@@ -283,7 +284,7 @@ export default function DashboardPage() {
           {maintenanceAlerts.filter(v => !previewVehicles.includes(v)).map(vehicle => (
             <Link key={vehicle.id} href={reportLink(vehicle)} className="flex flex-wrap justify-between gap-2 border-b border-slate-200 py-4">
               <span>{vehicle.year} {vehicle.make} {vehicle.model} · {vehicle.maintenance}</span>
-              <span>Model score {vehicle.score}% · Est. ${vehicle.estimatedCost} →</span>
+              <span>Maintenance score {vehicle.score}/100 · {summaryCost(vehicle.costs)} est. →</span>
             </Link>
           ))}
         </section>
@@ -298,7 +299,7 @@ function reportLink(vehicle: DashboardVehicle) {
 
 function VehiclePreviewCard({ vehicle }: { vehicle: DashboardVehicle }) {
   const [imageFailed, setImageFailed] = useState(false);
-  const tone = vehicle.score >= 75 ? "text-red-800" : vehicle.score >= 60 ? "text-amber-800" : "text-emerald-800";
+  const tone = vehicle.score >= 80 ? "text-red-800" : vehicle.score >= 65 ? "text-amber-800" : "text-emerald-800";
 
   return (
     <article className="flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
@@ -321,7 +322,7 @@ function VehiclePreviewCard({ vehicle }: { vehicle: DashboardVehicle }) {
         </p>
         {vehicle.hasAlert && (
           <p className="mt-2 text-sm tabular-nums text-slate-600">
-            <span className={tone}>Model score {vehicle.score}%</span> · Estimated ${vehicle.estimatedCost}
+            <span className={tone}>Maintenance score {vehicle.score}/100</span> · {summaryCost(vehicle.costs)} est.
           </p>
         )}
       </div>
