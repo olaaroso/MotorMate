@@ -1,0 +1,439 @@
+/* Scoped compatibility layer for existing portal utility colors. Light mode is unchanged. */
+
+.dark .portal {background:#171b22;color:#edf0f4;}
+
+.dark :is(.portal main, .mm-service-dialog) {color:#e2e7ed;}
+
+.dark .portal .portal-menu {background:#242a33;border-color:#3b4553;}
+
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-[#F5F7FA]"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-[#f5f7fa]"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-[#F4F7FB]"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-slate-50"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-gray-50"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-slate-50/70"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-slate-50/80"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-slate-50/50"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-slate-50/60"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-gray-50/50"],
+.dark .portal .portal-menu [class~="bg-[#F5F7FA]"],
+.dark .portal .portal-menu [class~="bg-[#f5f7fa]"],
+.dark .portal .portal-menu [class~="bg-[#F4F7FB]"],
+.dark .portal .portal-menu [class~="bg-slate-50"],
+.dark .portal .portal-menu [class~="bg-gray-50"],
+.dark .portal .portal-menu [class~="bg-slate-50/70"],
+.dark .portal .portal-menu [class~="bg-slate-50/80"],
+.dark .portal .portal-menu [class~="bg-slate-50/50"],
+.dark .portal .portal-menu [class~="bg-slate-50/60"],
+.dark .portal .portal-menu [class~="bg-gray-50/50"] { background-color:#171b22; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-white"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-white/95"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-white/90"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-white/80"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-white/70"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-white/60"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-slate-100"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-gray-100"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-slate-100/50"],
+.dark .portal .portal-menu [class~="bg-white"],
+.dark .portal .portal-menu [class~="bg-white/95"],
+.dark .portal .portal-menu [class~="bg-white/90"],
+.dark .portal .portal-menu [class~="bg-white/80"],
+.dark .portal .portal-menu [class~="bg-white/70"],
+.dark .portal .portal-menu [class~="bg-white/60"],
+.dark .portal .portal-menu [class~="bg-slate-100"],
+.dark .portal .portal-menu [class~="bg-gray-100"],
+.dark .portal .portal-menu [class~="bg-slate-100/50"] { background-color:#242a33; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-slate-200"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-gray-200"],
+.dark :is(.portal main, .mm-service-dialog) [class~="hover:bg-slate-100"]:hover,
+.dark :is(.portal main, .mm-service-dialog) [class~="hover:bg-gray-100"]:hover,
+.dark .portal .portal-menu [class~="bg-slate-200"],
+.dark .portal .portal-menu [class~="bg-gray-200"],
+.dark .portal .portal-menu [class~="hover:bg-slate-100"]:hover,
+.dark .portal .portal-menu [class~="hover:bg-gray-100"]:hover { background-color:#3b4553; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="text-slate-950"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-slate-900"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-gray-950"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-gray-900"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-black"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-[#172B40]"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-[#001F3F]"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-[#001f3f]"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-gray-800"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-slate-800"],
+.dark .portal .portal-menu [class~="text-slate-950"],
+.dark .portal .portal-menu [class~="text-slate-900"],
+.dark .portal .portal-menu [class~="text-gray-950"],
+.dark .portal .portal-menu [class~="text-gray-900"],
+.dark .portal .portal-menu [class~="text-black"],
+.dark .portal .portal-menu [class~="text-[#172B40]"],
+.dark .portal .portal-menu [class~="text-[#001F3F]"],
+.dark .portal .portal-menu [class~="text-[#001f3f]"],
+.dark .portal .portal-menu [class~="text-gray-800"],
+.dark .portal .portal-menu [class~="text-slate-800"] { color:#edf0f4; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="text-slate-700"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-gray-700"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-slate-600"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-gray-600"],
+.dark .portal .portal-menu [class~="text-slate-700"],
+.dark .portal .portal-menu [class~="text-gray-700"],
+.dark .portal .portal-menu [class~="text-slate-600"],
+.dark .portal .portal-menu [class~="text-gray-600"] { color:#c2cbd6; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="text-slate-500"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-slate-400"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-gray-500"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-gray-400"],
+.dark .portal .portal-menu [class~="text-slate-500"],
+.dark .portal .portal-menu [class~="text-slate-400"],
+.dark .portal .portal-menu [class~="text-gray-500"],
+.dark .portal .portal-menu [class~="text-gray-400"] { color:#aab6c4; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="border-slate-100"],
+.dark :is(.portal main, .mm-service-dialog) [class~="border-slate-200"],
+.dark :is(.portal main, .mm-service-dialog) [class~="border-slate-200/80"],
+.dark :is(.portal main, .mm-service-dialog) [class~="border-slate-300"],
+.dark :is(.portal main, .mm-service-dialog) [class~="border-gray-100"],
+.dark :is(.portal main, .mm-service-dialog) [class~="border-gray-200"],
+.dark :is(.portal main, .mm-service-dialog) [class~="border-gray-300"],
+.dark :is(.portal main, .mm-service-dialog) [class~="border-white"],
+.dark :is(.portal main, .mm-service-dialog) [class~="border-slate-200/70"],
+.dark .portal .portal-menu [class~="border-slate-100"],
+.dark .portal .portal-menu [class~="border-slate-200"],
+.dark .portal .portal-menu [class~="border-slate-200/80"],
+.dark .portal .portal-menu [class~="border-slate-300"],
+.dark .portal .portal-menu [class~="border-gray-100"],
+.dark .portal .portal-menu [class~="border-gray-200"],
+.dark .portal .portal-menu [class~="border-gray-300"],
+.dark .portal .portal-menu [class~="border-white"],
+.dark .portal .portal-menu [class~="border-slate-200/70"] { border-color:#3b4553; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="from-slate-50"],
+.dark :is(.portal main, .mm-service-dialog) [class~="from-white"],
+.dark :is(.portal main, .mm-service-dialog) [class~="from-gray-50"],
+.dark .portal .portal-menu [class~="from-slate-50"],
+.dark .portal .portal-menu [class~="from-white"],
+.dark .portal .portal-menu [class~="from-gray-50"] { --tw-gradient-from:#242a33;--tw-gradient-to:#171b22; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="to-slate-100"],
+.dark :is(.portal main, .mm-service-dialog) [class~="to-slate-50"],
+.dark :is(.portal main, .mm-service-dialog) [class~="to-white"],
+.dark :is(.portal main, .mm-service-dialog) [class~="to-gray-100"],
+.dark .portal .portal-menu [class~="to-slate-100"],
+.dark .portal .portal-menu [class~="to-slate-50"],
+.dark .portal .portal-menu [class~="to-white"],
+.dark .portal .portal-menu [class~="to-gray-100"] { --tw-gradient-to:#303946; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-blue-50"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-blue-100"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-blue-50/50"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-blue-50/80"],
+.dark .portal .portal-menu [class~="bg-blue-50"],
+.dark .portal .portal-menu [class~="bg-blue-100"],
+.dark .portal .portal-menu [class~="bg-blue-50/50"],
+.dark .portal .portal-menu [class~="bg-blue-50/80"] { background-color:#173354; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="text-blue-600"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-blue-700"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-blue-800"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-blue-900"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-blue-950"],
+.dark .portal .portal-menu [class~="text-blue-600"],
+.dark .portal .portal-menu [class~="text-blue-700"],
+.dark .portal .portal-menu [class~="text-blue-800"],
+.dark .portal .portal-menu [class~="text-blue-900"],
+.dark .portal .portal-menu [class~="text-blue-950"] { color:#bfdbfe; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="border-blue-100"],
+.dark :is(.portal main, .mm-service-dialog) [class~="border-blue-200"],
+.dark :is(.portal main, .mm-service-dialog) [class~="border-blue-300"],
+.dark .portal .portal-menu [class~="border-blue-100"],
+.dark .portal .portal-menu [class~="border-blue-200"],
+.dark .portal .portal-menu [class~="border-blue-300"] { border-color:#325477; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-emerald-50"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-emerald-100"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-emerald-50/50"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-emerald-50/80"],
+.dark .portal .portal-menu [class~="bg-emerald-50"],
+.dark .portal .portal-menu [class~="bg-emerald-100"],
+.dark .portal .portal-menu [class~="bg-emerald-50/50"],
+.dark .portal .portal-menu [class~="bg-emerald-50/80"] { background-color:#123c32; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="text-emerald-600"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-emerald-700"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-emerald-800"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-emerald-900"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-emerald-950"],
+.dark .portal .portal-menu [class~="text-emerald-600"],
+.dark .portal .portal-menu [class~="text-emerald-700"],
+.dark .portal .portal-menu [class~="text-emerald-800"],
+.dark .portal .portal-menu [class~="text-emerald-900"],
+.dark .portal .portal-menu [class~="text-emerald-950"] { color:#a7f3d0; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="border-emerald-100"],
+.dark :is(.portal main, .mm-service-dialog) [class~="border-emerald-200"],
+.dark :is(.portal main, .mm-service-dialog) [class~="border-emerald-300"],
+.dark .portal .portal-menu [class~="border-emerald-100"],
+.dark .portal .portal-menu [class~="border-emerald-200"],
+.dark .portal .portal-menu [class~="border-emerald-300"] { border-color:#286552; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-green-50"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-green-100"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-green-50/50"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-green-50/80"],
+.dark .portal .portal-menu [class~="bg-green-50"],
+.dark .portal .portal-menu [class~="bg-green-100"],
+.dark .portal .portal-menu [class~="bg-green-50/50"],
+.dark .portal .portal-menu [class~="bg-green-50/80"] { background-color:#163d2b; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="text-green-600"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-green-700"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-green-800"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-green-900"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-green-950"],
+.dark .portal .portal-menu [class~="text-green-600"],
+.dark .portal .portal-menu [class~="text-green-700"],
+.dark .portal .portal-menu [class~="text-green-800"],
+.dark .portal .portal-menu [class~="text-green-900"],
+.dark .portal .portal-menu [class~="text-green-950"] { color:#bbf7d0; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="border-green-100"],
+.dark :is(.portal main, .mm-service-dialog) [class~="border-green-200"],
+.dark :is(.portal main, .mm-service-dialog) [class~="border-green-300"],
+.dark .portal .portal-menu [class~="border-green-100"],
+.dark .portal .portal-menu [class~="border-green-200"],
+.dark .portal .portal-menu [class~="border-green-300"] { border-color:#2f6745; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-amber-50"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-amber-100"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-amber-50/50"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-amber-50/80"],
+.dark .portal .portal-menu [class~="bg-amber-50"],
+.dark .portal .portal-menu [class~="bg-amber-100"],
+.dark .portal .portal-menu [class~="bg-amber-50/50"],
+.dark .portal .portal-menu [class~="bg-amber-50/80"] { background-color:#42301b; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="text-amber-600"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-amber-700"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-amber-800"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-amber-900"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-amber-950"],
+.dark .portal .portal-menu [class~="text-amber-600"],
+.dark .portal .portal-menu [class~="text-amber-700"],
+.dark .portal .portal-menu [class~="text-amber-800"],
+.dark .portal .portal-menu [class~="text-amber-900"],
+.dark .portal .portal-menu [class~="text-amber-950"] { color:#fde68a; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="border-amber-100"],
+.dark :is(.portal main, .mm-service-dialog) [class~="border-amber-200"],
+.dark :is(.portal main, .mm-service-dialog) [class~="border-amber-300"],
+.dark .portal .portal-menu [class~="border-amber-100"],
+.dark .portal .portal-menu [class~="border-amber-200"],
+.dark .portal .portal-menu [class~="border-amber-300"] { border-color:#77572d; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-yellow-50"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-yellow-100"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-yellow-50/50"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-yellow-50/80"],
+.dark .portal .portal-menu [class~="bg-yellow-50"],
+.dark .portal .portal-menu [class~="bg-yellow-100"],
+.dark .portal .portal-menu [class~="bg-yellow-50/50"],
+.dark .portal .portal-menu [class~="bg-yellow-50/80"] { background-color:#413714; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="text-yellow-600"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-yellow-700"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-yellow-800"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-yellow-900"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-yellow-950"],
+.dark .portal .portal-menu [class~="text-yellow-600"],
+.dark .portal .portal-menu [class~="text-yellow-700"],
+.dark .portal .portal-menu [class~="text-yellow-800"],
+.dark .portal .portal-menu [class~="text-yellow-900"],
+.dark .portal .portal-menu [class~="text-yellow-950"] { color:#fef08a; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="border-yellow-100"],
+.dark :is(.portal main, .mm-service-dialog) [class~="border-yellow-200"],
+.dark :is(.portal main, .mm-service-dialog) [class~="border-yellow-300"],
+.dark .portal .portal-menu [class~="border-yellow-100"],
+.dark .portal .portal-menu [class~="border-yellow-200"],
+.dark .portal .portal-menu [class~="border-yellow-300"] { border-color:#75652a; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-red-50"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-red-100"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-red-50/50"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-red-50/80"],
+.dark .portal .portal-menu [class~="bg-red-50"],
+.dark .portal .portal-menu [class~="bg-red-100"],
+.dark .portal .portal-menu [class~="bg-red-50/50"],
+.dark .portal .portal-menu [class~="bg-red-50/80"] { background-color:#49282d; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="text-red-600"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-red-700"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-red-800"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-red-900"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-red-950"],
+.dark .portal .portal-menu [class~="text-red-600"],
+.dark .portal .portal-menu [class~="text-red-700"],
+.dark .portal .portal-menu [class~="text-red-800"],
+.dark .portal .portal-menu [class~="text-red-900"],
+.dark .portal .portal-menu [class~="text-red-950"] { color:#fecaca; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="border-red-100"],
+.dark :is(.portal main, .mm-service-dialog) [class~="border-red-200"],
+.dark :is(.portal main, .mm-service-dialog) [class~="border-red-300"],
+.dark .portal .portal-menu [class~="border-red-100"],
+.dark .portal .portal-menu [class~="border-red-200"],
+.dark .portal .portal-menu [class~="border-red-300"] { border-color:#87444a; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-orange-50"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-orange-100"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-orange-50/50"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-orange-50/80"],
+.dark .portal .portal-menu [class~="bg-orange-50"],
+.dark .portal .portal-menu [class~="bg-orange-100"],
+.dark .portal .portal-menu [class~="bg-orange-50/50"],
+.dark .portal .portal-menu [class~="bg-orange-50/80"] { background-color:#462e1e; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="text-orange-600"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-orange-700"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-orange-800"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-orange-900"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-orange-950"],
+.dark .portal .portal-menu [class~="text-orange-600"],
+.dark .portal .portal-menu [class~="text-orange-700"],
+.dark .portal .portal-menu [class~="text-orange-800"],
+.dark .portal .portal-menu [class~="text-orange-900"],
+.dark .portal .portal-menu [class~="text-orange-950"] { color:#fed7aa; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="border-orange-100"],
+.dark :is(.portal main, .mm-service-dialog) [class~="border-orange-200"],
+.dark :is(.portal main, .mm-service-dialog) [class~="border-orange-300"],
+.dark .portal .portal-menu [class~="border-orange-100"],
+.dark .portal .portal-menu [class~="border-orange-200"],
+.dark .portal .portal-menu [class~="border-orange-300"] { border-color:#815336; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-purple-50"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-purple-100"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-purple-50/50"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-purple-50/80"],
+.dark .portal .portal-menu [class~="bg-purple-50"],
+.dark .portal .portal-menu [class~="bg-purple-100"],
+.dark .portal .portal-menu [class~="bg-purple-50/50"],
+.dark .portal .portal-menu [class~="bg-purple-50/80"] { background-color:#38284d; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="text-purple-600"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-purple-700"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-purple-800"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-purple-900"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-purple-950"],
+.dark .portal .portal-menu [class~="text-purple-600"],
+.dark .portal .portal-menu [class~="text-purple-700"],
+.dark .portal .portal-menu [class~="text-purple-800"],
+.dark .portal .portal-menu [class~="text-purple-900"],
+.dark .portal .portal-menu [class~="text-purple-950"] { color:#e9d5ff; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="border-purple-100"],
+.dark :is(.portal main, .mm-service-dialog) [class~="border-purple-200"],
+.dark :is(.portal main, .mm-service-dialog) [class~="border-purple-300"],
+.dark .portal .portal-menu [class~="border-purple-100"],
+.dark .portal .portal-menu [class~="border-purple-200"],
+.dark .portal .portal-menu [class~="border-purple-300"] { border-color:#674782; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-indigo-50"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-indigo-100"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-indigo-50/50"],
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-indigo-50/80"],
+.dark .portal .portal-menu [class~="bg-indigo-50"],
+.dark .portal .portal-menu [class~="bg-indigo-100"],
+.dark .portal .portal-menu [class~="bg-indigo-50/50"],
+.dark .portal .portal-menu [class~="bg-indigo-50/80"] { background-color:#303354; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="text-indigo-600"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-indigo-700"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-indigo-800"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-indigo-900"],
+.dark :is(.portal main, .mm-service-dialog) [class~="text-indigo-950"],
+.dark .portal .portal-menu [class~="text-indigo-600"],
+.dark .portal .portal-menu [class~="text-indigo-700"],
+.dark .portal .portal-menu [class~="text-indigo-800"],
+.dark .portal .portal-menu [class~="text-indigo-900"],
+.dark .portal .portal-menu [class~="text-indigo-950"] { color:#c7d2fe; }
+
+.dark :is(.portal main, .mm-service-dialog) [class~="border-indigo-100"],
+.dark :is(.portal main, .mm-service-dialog) [class~="border-indigo-200"],
+.dark :is(.portal main, .mm-service-dialog) [class~="border-indigo-300"],
+.dark .portal .portal-menu [class~="border-indigo-100"],
+.dark .portal .portal-menu [class~="border-indigo-200"],
+.dark .portal .portal-menu [class~="border-indigo-300"] { border-color:#545a85; }
+
+.dark :is(.portal main, .mm-service-dialog) :where(input,select,textarea) {background-color:#171b22;color:#e2e7ed;border-color:#526071;}
+
+.dark :is(.portal main, .mm-service-dialog) :where(input,textarea)::placeholder {color:#94a3b8;}
+
+.dark :is(.portal main, .mm-service-dialog) [class~="hover:bg-slate-50"]:hover, .dark .portal .portal-menu [class~="hover:bg-slate-50"]:hover {background-color:#303946;}
+
+.dark :is(.portal main, .mm-service-dialog) [class~="hover:text-slate-950"]:hover, .dark .portal .portal-menu [class~="hover:text-slate-950"]:hover {color:#edf0f4;}
+
+.dark :is(.portal main, .mm-service-dialog) [class~="hover:text-slate-700"]:hover {color:#e2e7ed;}
+
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-[#001F3F]"], .dark :is(.portal main, .mm-service-dialog) [class~="bg-[#003366]"] {color:#fff;}
+
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-[#001F3F]"] [class~="text-[#001F3F]"] {color:#edf0f4;}
+
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-white"][class~="text-[#001F3F]"] {color:#edf0f4;}
+
+.dark :is(.portal main, .mm-service-dialog) [class~="bg-white/30"] {background-color:rgb(15 23 42 / .45);}
+
+.dark :is(.portal main, .mm-service-dialog) [class~="divide-slate-300"] > :not(:last-child) {border-color:#3b4553;}
+
+.dark .portal :where(a,button,summary):focus-visible {outline-color:#60a5fa;box-shadow:0 0 0 2px #171b22;}
+
+@media print { .dark #printable-receipt {color:#111827;background:white;} }
+
+
+/* MotorMate UI refinement: include the service forms rendered via React portals. */
+.dark { color-scheme: dark; }
+.dark .portal { background-color:#171b22; color:#edf0f4; }
+.dark .portal > aside,
+.dark .portal header.sticky,
+.dark .portal .portal-drawer { background-color:#1d2430; }
+.dark .portal :is(aside,.portal-drawer) nav a[aria-current="page"] {
+  background-color:#34455d; color:#e1edff;
+}
+.dark .portal :is(aside,.portal-drawer) nav a:not([aria-current="page"]):hover { background-color:#303946; }
+.dark .mm-service-dialog { background-color:rgb(8 11 16 / .70); }
+.dark .mm-service-dialog > [role="dialog"] {
+  background-color:#242a33; color:#edf0f4;
+  border:1px solid #3b4553;
+  box-shadow:0 20px 60px rgb(0 0 0 / .40);
+}
+/* Explicit element specificity wins over legacy bg-white utilities. */
+.dark :is(.portal main,.portal-menu,.mm-service-dialog) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),select,textarea) {
+  background-color:#1b2028; color:#edf0f4; border-color:#526071;
+  color-scheme:dark;
+}
+.dark :is(.portal main,.portal-menu,.mm-service-dialog) :is(input,textarea)::placeholder {
+  color:#aab6c4; opacity:1;
+}
+.dark :is(.portal main,.portal-menu,.mm-service-dialog) select option {
+  background-color:#242a33; color:#edf0f4;
+}
+.dark :is(.portal main,.portal-menu,.mm-service-dialog) select option:disabled {color:#aab6c4;}
+.dark :is(.portal main,.portal-menu,.mm-service-dialog) :is(input,select,textarea):focus-visible {
+  outline:2px solid #83a9e0; outline-offset:1px; border-color:#83a9e0;
+}
+.dark :is(.portal main,.portal-menu,.mm-service-dialog) :is(button,a)[class~="bg-[#001F3F]"],
+.dark :is(.portal main,.portal-menu,.mm-service-dialog) :is(button,a)[class~="bg-[#003366]"] {
+  background-color:#31547e; color:#fff;
+}
+.dark :is(.portal main,.portal-menu,.mm-service-dialog) :is(button,a)[class~="bg-[#001F3F]"]:hover,
+.dark :is(.portal main,.portal-menu,.mm-service-dialog) :is(button,a)[class~="bg-[#003366]"]:hover { background-color:#3d6494; }
+.dark .mm-service-dialog [class~="hover:bg-slate-50"]:hover {background-color:#303946;}
+.dark .mm-service-dialog [class~="hover:text-slate-700"]:hover {color:#edf0f4;}
+@media print { .dark { color-scheme: light; } }

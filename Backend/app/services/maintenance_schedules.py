@@ -1,5 +1,6 @@
 """Replacement schedules, separate from failure predictions."""
 from datetime import date
+from app.services.routine_maintenance import routine_reminders
 
 TESLA_SOURCE = "https://www.tesla.com/support/vehicle-maintenance"
 
@@ -49,4 +50,6 @@ def scheduled_replacements(vehicle, records, today=None):
                 detail += f' Last recorded replacement: {last.isoformat()}.'
             status = 'interval_unknown'
         result.append({'part': part, 'status': status, 'detail': detail, 'last_service': last.isoformat() if last else None, 'source': TESLA_SOURCE if years else None})
-    return result
+    routine = routine_reminders(vehicle, records, today=today)
+    routine_names = {item['part'] for item in routine}
+    return [item for item in result if item['part'] not in routine_names] + routine

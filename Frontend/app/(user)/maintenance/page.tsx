@@ -32,6 +32,7 @@ import { createCarImage } from "@/lib/carImage";
 const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 
 interface ScheduledReplacement {
+    last_service?: string | null;
     part: string;
     detail: string;
     status: string;
@@ -705,6 +706,18 @@ function MaintenanceHubContent() {
                             </div>
                         )}
                         {powertrain !== "unknown" && <p className="text-sm font-semibold capitalize text-slate-600">Powertrain: {powertrain}</p>}
+                        {scheduled.some(item => item.status !== "due" && (item.source || item.last_service)) && (
+                            <details className="rounded-2xl border border-slate-200 bg-white p-5">
+                                <summary className="cursor-pointer font-semibold text-slate-900">Routine service history &amp; upcoming intervals</summary>
+                                <p className="mt-2 text-sm text-slate-500">Recorded services and manufacturer guidance, separate from predicted component wear.</p>
+                                {scheduled.filter(item => item.status !== "due" && (item.source || item.last_service)).map(item => <div key={item.part} className="mt-3 rounded-xl border border-slate-200 p-4">
+                                    <h3 className="font-semibold text-slate-900">{item.part}</h3>
+                                    {item.last_service && <p className="text-sm text-slate-600">Last service: {item.last_service}</p>}
+                                    <p className="text-sm text-slate-600">{item.detail}</p>
+                                    {item.source && <a href={item.source} target="_blank" rel="noreferrer" className="text-xs underline text-slate-500">Manufacturer guidance</a>}
+                                </div>)}
+                            </details>
+                        )}
                         {scheduled.some(item => item.status === "due") && (
                             <div className="rounded-2xl border border-slate-200 bg-white p-5">
                                 <h2 className="text-xl font-bold text-[#001F3F]">Scheduled maintenance due</h2>
