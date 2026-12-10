@@ -4,6 +4,8 @@ import re
 
 from app.services.powertrain import resolve_powertrain, compatible_repairs
 from app.services.maintenance_schedules import scheduled_replacements
+from app.services.mileage_history import summarize_mileage
+from app.services.maintenance_v2 import component_assessments, primary_forecast, recent_v2_services
 
 MAX_DAYS = 90
 MAX_MILES = 3000
@@ -120,4 +122,17 @@ async def history_adjusted_prediction(database, vehicle, snapshot):
         'vehicle_id': str(vehicle['_id']), 'owner_id': vehicle['owner_id']
     })]
     result = apply_history(snapshot, records, vehicle.get('current_mileage'))
-    return {**result, 'powertrain': powertrain, 'scheduled_replacements': scheduled_replacements(vehicle, records)}
+    today = datetime.now(timezone.utc).date()
+    stats = summarize_mileage(vehicle, records, today=today).get('statistics') or {}
+    v2 = component_assessments({**vehicle, 'powertrain': powertrain}, records, snapshot,
+                               annual_miles=stats.get('projected_annual_miles'), today=today,
+                               part_matches=part_matches, mechanic_replaced=mechanic_replaced)
+    # The saved V1 snapshot remains untouched for benchmarking. All user-facing
+    # endpoints receive the same live V2 list, recalculated from current history.
+    return {**result, **primary_forecast(v2), 'powertrain': powertrain,
+            'legacy_upcoming_repairs': result['upcoming_repairs'],
+            'legacy_model_version': snapshot.get('model_version'),
+            'recently_serviced': recent_v2_services(vehicle, snapshot, v2, today=today),
+            'mileage': vehicle.get('current_mileage') if vehicle.get('current_mileage') is not None else snapshot.get('mileage'),
+            'scheduled_replacements': scheduled_replacements(vehicle, records, today=today),
+            'experimental_assessment': v2}

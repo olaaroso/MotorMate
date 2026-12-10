@@ -1,5 +1,7 @@
 "use client";
 
+import { repairCost, summarizeCosts, summaryCost, type CostEstimate } from "@/lib/repairCosts";
+
 import { authenticatedFetch } from "@/lib/authenticatedFetch";
 import {
     useEffect,
@@ -69,7 +71,9 @@ export interface Vehicle {
 export interface PredictionItem {
     part: string;
     probability: number;
-    estimated_cost: number;
+    estimated_cost: number | null;
+    cost_estimate?: CostEstimate | null;
+    maintenance_score: number;
 }
 
 type VehicleTab = "Overview" | "Maintenance" | "Service History" | "Documents";
@@ -80,7 +84,7 @@ interface VehicleCardProps {
     onVehicleRemoved?: (vehicleId: string) => void;
     onPredictionUpdated?: (
         vehicleId: string,
-        prediction: PredictionItem | null
+        prediction: PredictionItem[]
     ) => void;
 }
 
@@ -244,7 +248,7 @@ export default function VehicleCard({
                         setHasForecast(false);
                         setPredictions([]);
                         setRecentlyServiced([]);
-                        onPredictionUpdated?.(vehicleId, null);
+                        onPredictionUpdated?.(vehicleId, []);
                     }
                     return;
                 }
@@ -255,12 +259,12 @@ export default function VehicleCard({
 
                 if (!cancelled) {
                     setDetected({powertrain: data.powertrain || vehicle.powertrain, fuel_type: data.fuel_type, secondary_fuel_type: data.secondary_fuel_type, powertrain_source: data.powertrain_source});
-                    setHasForecast(Boolean(data.prediction));
+                    setHasForecast(Boolean(data.prediction) && data.prediction.forecast_available !== false);
                     setPredictions(upcoming);
                     setRecentlyServiced(
                         data.prediction?.recently_serviced || []
                     );
-                    onPredictionUpdated?.(vehicleId, upcoming[0] || null);
+                    onPredictionUpdated?.(vehicleId, upcoming);
 
                     if (
                         data.questionnaire?.climate_condition &&
@@ -285,7 +289,7 @@ export default function VehicleCard({
                     setHasForecast(false);
                     setPredictions([]);
                     setRecentlyServiced([]);
-                    onPredictionUpdated?.(vehicleId, null);
+                    onPredictionUpdated?.(vehicleId, []);
                 }
             } finally {
                 if (!cancelled) {
@@ -338,12 +342,12 @@ export default function VehicleCard({
             }
 
             const data = await response.json();
-            const upcoming: PredictionItem[] = data.upcoming_repairs || [];
+            const upcoming: PredictionItem[] = data.prediction?.upcoming_repairs || data.upcoming_repairs || [];
 
-            setHasForecast(Boolean(data.prediction));
+            setHasForecast(Boolean(data.prediction) && data.prediction.forecast_available !== false);
             setPredictions(upcoming);
             setRecentlyServiced(data.prediction?.recently_serviced || []);
-            onPredictionUpdated?.(vehicleId, upcoming[0] || null);
+            onPredictionUpdated?.(vehicleId, upcoming);
         } catch (error) {
             const errorMessage =
                 error instanceof Error
@@ -660,24 +664,24 @@ export default function VehicleCard({
     const topPrediction = predictions.length > 0 ? predictions[0] : null;
     const isNoneExpected = topPrediction?.part === "None expected soon" || (hasForecast && predictions.length === 0);
     const likelihood = topPrediction
-        ? Math.round(topPrediction.probability * 100)
+        ? Math.round(topPrediction.maintenance_score ?? topPrediction.probability * 100)
         : null;
 
     const predictionColor =
         likelihood === null
             ? "bg-slate-300"
-            : likelihood >= 75
+            : likelihood >= 80
                 ? "bg-red-500"
-                : likelihood >= 60
+                : likelihood >= 65
                     ? "bg-amber-500"
                     : "bg-emerald-500";
 
     const predictionTextColor =
         likelihood === null
             ? "text-slate-500"
-            : likelihood >= 75
+            : likelihood >= 80
                 ? "text-red-600"
-                : likelihood >= 60
+                : likelihood >= 65
                     ? "text-amber-600"
                     : "text-emerald-600";
 
@@ -879,7 +883,7 @@ export default function VehicleCard({
                                         {predictionLoading || diagnosticsLoading
                                             ? "Loading..."
                                             : isNoneExpected
-                                                ? "No predicted repairs"
+                                                ? "No additional maintenance flagged"
                                                 : topPrediction?.part || "N/A"}
                                     </p>
 
@@ -899,7 +903,7 @@ export default function VehicleCard({
                                                 No supported repair alerts
                                             </span>
                                             <span className="text-xs text-slate-400">
-                                                ML prediction
+                                                Maintenance model
                                             </span>
                                         </div>
                                     ) : topPrediction && likelihood !== null ? (
@@ -908,10 +912,10 @@ export default function VehicleCard({
                                                 <span
                                                     className={`text-xs font-semibold ${predictionTextColor}`}
                                                 >
-                                                    {likelihood}% likelihood
+                                                    {likelihood}/100 score
                                                 </span>
                                                 <span className="text-xs text-slate-400">
-                                                    ML prediction
+                                                    Maintenance model
                                                 </span>
                                             </div>
 
@@ -964,7 +968,7 @@ export default function VehicleCard({
                             </GarageInfoCard>
 
                             <GarageInfoCard
-                                title="Estimated Repair Cost"
+                                title="Estimated Repair Costs"
                                 icon={Tag}
                             >
                                 <p className="text-2xl font-bold text-slate-900">
@@ -972,14 +976,12 @@ export default function VehicleCard({
                                         ? "..."
                                         : isNoneExpected
                                             ? "$0"
-                                            : topPrediction
-                                                ? `$${topPrediction.estimated_cost}`
-                                                : "N/A"}
+                                            : predictions.length ? summaryCost(summarizeCosts(predictions)) : "N/A"}
                                 </p>
                                 <p className="mt-1 text-xs text-slate-400">
                                     {isNoneExpected
-                                        ? "No immediate costs"
-                                        : "Based on predicted repair"}
+                                        ? "No flagged costs"
+                                        : "Standalone replacement budgets; not a quote"}
                                 </p>
                             </GarageInfoCard>
                         </div>
@@ -1012,9 +1014,10 @@ export default function VehicleCard({
                                         </span>
                                     </div>
 
+                                    <p className="mb-3 text-xs text-slate-500">Experimental maintenance scores indicate inspection priority, not failure probabilities.</p>
                                     {recentlyServiced.length > 0 && (
                                         <div className="mb-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">
-                                            Recently serviced:{" "}
+                                            Recent recorded service:{" "}
                                             {recentlyServiced
                                                 .map((item) => item.part)
                                                 .join(", ")}
@@ -1028,7 +1031,7 @@ export default function VehicleCard({
                                                 <Sparkles size={24} />
                                             </div>
                                             <p className="font-semibold text-emerald-800">
-                                                No immediate recommendations
+                                                No additional maintenance flagged
                                             </p>
                                             <p className="mt-1 text-sm text-emerald-600">
                                                 No outstanding recommendations
@@ -1043,7 +1046,7 @@ export default function VehicleCard({
                                                 .slice(0, 3)
                                                 .map((pred, index) => {
                                                     const prob = Math.round(
-                                                        pred.probability * 100
+                                                        pred.maintenance_score ?? pred.probability * 100
                                                     );
                                                     return (
                                                         <div
@@ -1055,23 +1058,20 @@ export default function VehicleCard({
                                                                     {pred.part}
                                                                 </p>
                                                                 <p className="text-xs text-slate-500">
-                                                                    Est. $
-                                                                    {
-                                                                        pred.estimated_cost
-                                                                    }
+                                                                    {repairCost(pred)}{pred.cost_estimate ? " est." : ""}
                                                                 </p>
                                                             </div>
                                                             <span
                                                                 className={`text-sm font-bold ${
-                                                                    prob >= 75
+                                                                    prob >= 80
                                                                         ? "text-red-600"
                                                                         : prob >=
-                                                                        60
+                                                                        65
                                                                             ? "text-amber-600"
                                                                             : "text-emerald-600"
                                                                 }`}
                                                             >
-                                                                {prob}% risk
+                                                                {prob}/100 score
                                                             </span>
                                                         </div>
                                                     );

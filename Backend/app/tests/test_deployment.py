@@ -18,7 +18,7 @@ from app.services.rental_lifecycle import rental_today
 from app.core import firebase_auth
 from app.core.database import db_instance
 from app.main import app
-from app.ml_pipeline import cpu_model
+from app.ml_pipeline import maintenance_v2 as v2_model
 from app.tests.fake_mongo import FakeCollection
 
 
@@ -232,11 +232,14 @@ class TestDeployment(unittest.IsolatedAsyncioTestCase):
 
         url = f"/api/predict/vehicle/{self.vehicle_id}"
         self.status(await self.call("GET", url + "?owner_id=customer", "other"), 403)
-        self.status(await self.call("POST", url, "customer", json={"owner_id": "customer"}), 200)
+        generated = self.status(await self.call("POST", url, "customer", json={"owner_id": "customer"}), 200)
         result = self.status(await self.call("GET", url + "?owner_id=customer", "customer"), 200)
         for field, value in profile.items():
             self.assertEqual(result["model_profile"][field], value)
         self.assertEqual(result["questionnaire"], profile)
+        self.assertEqual(generated["upcoming_repairs"], result["prediction"]["upcoming_repairs"])
+        self.assertEqual(result["prediction"]["model_version"], v2_model.VERSION)
+        self.assertTrue(result["prediction"]["forecast_available"])
         # Start from a previously saved prediction, then edit the underlying service history.
         snapshot = {"mileage": 90000, "upcoming_repairs": [{"part": "Battery", "probability": 0.9}]}
         await self.db["vehicles"].update_one({"_id": ObjectId(self.vehicle_id)},
@@ -247,12 +250,18 @@ class TestDeployment(unittest.IsolatedAsyncioTestCase):
             "service_date": self.today.isoformat(), "mileage": 90000,
         }), 200)["service_record"]
         refreshed = self.status(await self.call("GET", url + "?owner_id=customer", "customer"), 200)
-        self.assertEqual(refreshed["prediction"]["recently_serviced"][0]["part"], "Battery")
+        battery = next(r for r in refreshed["prediction"]["experimental_assessment"]["components"] if r["part"] == "Low-voltage battery")
+        self.assertEqual(battery["last_service"], self.today.isoformat())
+        self.assertEqual(battery["miles_since_service"], 0)
+        self.assertEqual(refreshed["prediction"]["legacy_upcoming_repairs"], [])
         remove = "/api/service-history/" + replacement["_id"] + "?owner_id=customer"
         self.status(await self.call("DELETE", remove, "other"), 403)
         self.status(await self.call("DELETE", remove, "customer"), 200)
         restored = self.status(await self.call("GET", url + "?owner_id=customer", "customer"), 200)
-        self.assertEqual(restored["prediction"]["upcoming_repairs"], snapshot["upcoming_repairs"])
+        battery = next(r for r in restored["prediction"]["experimental_assessment"]["components"] if r["part"] == "Low-voltage battery")
+        self.assertIsNone(battery["last_service"])
+        self.assertEqual(restored["prediction"]["legacy_upcoming_repairs"], snapshot["upcoming_repairs"])
+        self.assertEqual(restored["prediction"]["upcoming_repairs"], result["prediction"]["upcoming_repairs"])
 
     async def test_required_angles_and_documents(self):
         row = self.db["tool_rental_requests"].documents[0]
@@ -316,13 +325,13 @@ class TestDeployment(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(status["prediction_model"]["loaded"])
         with patch.object(db_instance, "db", None):
             self.status(await self.call("GET", "/ready"), 503)
-        cpu_model.load_production_weights.cache_clear()
+        v2_model.load_weights.cache_clear()
         try:
-            with patch.object(cpu_model, "WEIGHTS_PATH", Path("/missing/motormate.npz")):
+            with patch.object(v2_model, "WEIGHTS", Path("/missing/motormate-v2.json")):
                 failed = self.status(await self.call("GET", "/ready"), 503)
                 self.assertFalse(failed["prediction_model"]["loaded"])
         finally:
-            cpu_model.load_production_weights.cache_clear()
+            v2_model.load_weights.cache_clear()
         self.status(await self.call("GET", "/api/notifications/customer",
                                     headers={"Authorization": "Bearer invalid"}), 401)
         preflight = await self.call("OPTIONS", self.vehicle_url, headers={

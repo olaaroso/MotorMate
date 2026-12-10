@@ -26,7 +26,8 @@ from app.api import (
 )
 from app.core.config import settings
 from app.core.database import close_mongo_connection, connect_to_mongo, mongo_ready
-from app.services.ml_service import MODEL_VERSION, model_ready
+from app.services.ml_service import MODEL_VERSION as LEGACY_VERSION, model_ready as legacy_model_ready
+from app.ml_pipeline.maintenance_v2 import VERSION as MODEL_VERSION, load_weights as load_v2_weights
 
 logging.basicConfig(
     level=logging.INFO,
@@ -36,10 +37,20 @@ logging.basicConfig(
 logger = logging.getLogger("vehicle_api")
 
 
+def model_ready():
+    try:
+        load_v2_weights()
+        return True
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+        logger.exception("V2 maintenance weights unavailable")
+        return False
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await connect_to_mongo()
     model_ready()
+    legacy_model_ready()
     logger.info("Application startup complete")
 
     workers = [asyncio.create_task(worker()) for worker in (rental_lifecycle_worker, account_deletion_worker)]
@@ -119,6 +130,7 @@ async def health_check():
         "service": settings.PROJECT_NAME,
         "database": "connected" if database_connected else "disconnected",
         "prediction_model": {"version": MODEL_VERSION, "loaded": model_loaded},
+        "legacy_prediction_model": {"version": LEGACY_VERSION, "loaded": legacy_model_ready()},
         "ready": database_connected and model_loaded,
     }
 
