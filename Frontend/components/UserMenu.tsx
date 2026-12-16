@@ -14,6 +14,7 @@ import {
   LogOut,
   MessageSquare,
   Moon,
+  ShieldCheck,
   User,
 } from "lucide-react";
 import { onAuthStateChanged, signOut } from "firebase/auth";
@@ -23,11 +24,19 @@ import { doc, onSnapshot } from "firebase/firestore";
 const FEEDBACK_MAILTO =
     "mailto:arosoj@farmingdale.edu?cc=legakm@farmingdale.edu,artj16@farmingdale.edu,santbj27@farmingdale.edu,willjt6@farmingdale.edu&subject=MotorMate%20Feedback";
 
+const PRECONFIGURED_ADMIN_EMAILS = new Set(
+    (process.env.NEXT_PUBLIC_ADMIN_EMAILS || "")
+        .split(",")
+        .map((entry) => entry.trim().toLowerCase())
+        .filter(Boolean)
+);
+
 export default function UserMenu() {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("MotorMate User");
   const [email, setEmail] = useState("");
   const [profileImage, setProfileImage] = useState("");
+  const [isAdmin, setIsAdmin] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
 
@@ -39,10 +48,12 @@ export default function UserMenu() {
         setName("MotorMate User");
         setEmail("");
         setProfileImage("");
+        setIsAdmin(false);
         if (unsubscribeSnapshot) unsubscribeSnapshot();
         return;
       }
 
+      const normalizedEmail = (user.email || "").trim().toLowerCase();
       setName(
           user.displayName?.trim() ||
           user.email?.split("@")[0] ||
@@ -50,6 +61,9 @@ export default function UserMenu() {
       );
       setEmail(user.email || "");
       setProfileImage(user.photoURL || "");
+      setIsAdmin(
+          Boolean(normalizedEmail && PRECONFIGURED_ADMIN_EMAILS.has(normalizedEmail))
+      );
 
       const userRef = doc(db, "users", user.uid);
 
@@ -77,6 +91,19 @@ export default function UserMenu() {
                   "";
 
               setProfileImage(fetchedImage);
+
+              const docEmail = String(data.email || normalizedEmail || "")
+                  .trim()
+                  .toLowerCase();
+              const hasAdminRole = String(data.role || "").trim().toLowerCase() === "admin";
+              const isConfiguredAdmin = Boolean(
+                  docEmail && PRECONFIGURED_ADMIN_EMAILS.has(docEmail)
+              );
+              setIsAdmin(hasAdminRole || isConfiguredAdmin);
+            } else {
+              setIsAdmin(
+                  Boolean(normalizedEmail && PRECONFIGURED_ADMIN_EMAILS.has(normalizedEmail))
+              );
             }
           },
           (error) => {
@@ -184,15 +211,31 @@ export default function UserMenu() {
               </div>
 
               <div className="border-t border-slate-100 py-2">
-                <MenuLink href="/help" icon={CircleHelp} label="Help & FAQ" onClick={() => setOpen(false)} />
-                <a
-                    href={FEEDBACK_MAILTO}
-                    onClick={() => setOpen(false)}
-                    className="mx-2 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-950"
-                >
-                  <MessageSquare size={18} className="text-slate-500" />
-                  <span>Send Feedback</span>
-                </a>
+                {isAdmin ? (
+                    <MenuLink
+                        href="/admin"
+                        icon={ShieldCheck}
+                        label="Admin console"
+                        onClick={() => setOpen(false)}
+                    />
+                ) : (
+                    <>
+                      <MenuLink
+                          href="/help"
+                          icon={CircleHelp}
+                          label="Help & FAQ"
+                          onClick={() => setOpen(false)}
+                      />
+                      <a
+                          href={FEEDBACK_MAILTO}
+                          onClick={() => setOpen(false)}
+                          className="mx-2 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-950"
+                      >
+                        <MessageSquare size={18} className="text-slate-500" />
+                        <span>Send Feedback</span>
+                      </a>
+                    </>
+                )}
               </div>
 
               <div className="border-t border-slate-100 p-2">
