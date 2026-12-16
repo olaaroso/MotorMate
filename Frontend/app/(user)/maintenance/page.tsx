@@ -3,7 +3,7 @@
 import { repairCost, validBand, formatBand, summarizeCosts, summaryCost, type CostEstimate } from "@/lib/repairCosts";
 
 import { authenticatedFetch } from "@/lib/authenticatedFetch";
-import { useEffect, useState, Suspense } from "react";
+import { useEffect, useMemo, useState, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { onAuthStateChanged } from "firebase/auth";
 import { doc, getDoc } from "firebase/firestore";
@@ -89,8 +89,36 @@ const RECURRING_SERVICE_OPTIONS = [
     "Wheel Alignment",
     "Transmission Fluid Change",
     "Engine Coolant Change",
+    "Engine Air Filter",
+    "Windshield Wiper Blades",
     "General Inspection",
 ] as const;
+
+const ELECTRIC_EXCLUDED_SERVICES = new Set([
+    "Engine Oil and Filter",
+    "Transmission Fluid Change",
+    "Engine Coolant Change",
+]);
+
+function formatDateShort(value?: string | null): string | null {
+    if (!value) return null;
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+
+    const isoDateMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(trimmed);
+    if (isoDateMatch) {
+        const yy = isoDateMatch[1].slice(-2);
+        return `${isoDateMatch[2]}/${isoDateMatch[3]}/${yy}`;
+    }
+
+    const parsed = new Date(trimmed);
+    if (Number.isNaN(parsed.getTime())) return trimmed;
+
+    const mm = String(parsed.getUTCMonth() + 1).padStart(2, "0");
+    const dd = String(parsed.getUTCDate()).padStart(2, "0");
+    const yy = String(parsed.getUTCFullYear()).slice(-2);
+    return `${mm}/${dd}/${yy}`;
+}
 
 function getProTip(part: string) {
     const lowerPart = part.toLowerCase();
@@ -146,6 +174,29 @@ function MaintenanceHubContent() {
     const [climate, setClimate] = useState("Moderate");
     const [primaryUsage, setPrimaryUsage] = useState("Daily Commuting");
     const [recentService, setRecentService] = useState("Not Sure");
+
+    const serviceDropdownOptions = useMemo(() => {
+        const merged = [
+            ...scheduled.map((item) => item.part).filter(Boolean),
+            ...RECURRING_SERVICE_OPTIONS,
+        ];
+        const seen = new Set<string>();
+        const unique: string[] = [];
+        for (const option of merged) {
+            const key = option.trim().toLowerCase();
+            if (!key || seen.has(key)) continue;
+            if (powertrain === "electric" && ELECTRIC_EXCLUDED_SERVICES.has(option.trim())) continue;
+            seen.add(key);
+            unique.push(option.trim());
+        }
+        return unique;
+    }, [scheduled, powertrain]);
+
+    useEffect(() => {
+        if (serviceDropdownOptions.length > 0 && !serviceDropdownOptions.includes(lastServiceTask)) {
+            setLastServiceTask(serviceDropdownOptions[0]);
+        }
+    }, [serviceDropdownOptions, lastServiceTask]);
 
     useEffect(() => {
         setActiveTab("Full Maintenance Info");
@@ -313,7 +364,7 @@ function MaintenanceHubContent() {
                     title: lastServiceTask,
                     service_date: lastServiceDate,
                     mileage: parsedMileage,
-                    notes: `Last completed ${lastServiceTask} on ${lastServiceDate}.`,
+                    notes: `Last completed ${lastServiceTask} on ${formatDateShort(lastServiceDate) || lastServiceDate}.`,
                 }),
             });
 
@@ -337,7 +388,7 @@ function MaintenanceHubContent() {
             }
 
             setLastServiceSuccess(
-                `Logged ${lastServiceTask} on ${lastServiceDate} and updated recurring maintenance reminders.`
+                `Logged ${lastServiceTask} on ${formatDateShort(lastServiceDate) || lastServiceDate} and updated recurring maintenance reminders.`
             );
         } catch (err) {
             setLastServiceError(
@@ -725,7 +776,7 @@ function MaintenanceHubContent() {
                                 <div key={index} className="rounded-2xl border border-red-100 bg-white p-5 shadow-sm">
                                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
                                         <h4 className="font-bold text-red-700">{recall.Component}</h4>
-                                        <span className="text-xs font-semibold text-slate-400">Reported: {recall.ReportReceivedDate}</span>
+                                        <span className="text-xs font-semibold text-slate-400">Reported: {formatDateShort(recall.ReportReceivedDate) || recall.ReportReceivedDate}</span>
                                     </div>
                                     <div className="space-y-3 text-sm">
                                         <div>
@@ -782,11 +833,7 @@ function MaintenanceHubContent() {
                                     onChange={(e) => setLastServiceTask(e.target.value)}
                                     className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#001F3F]"
                                 >
-                                    {RECURRING_SERVICE_OPTIONS.filter(
-                                        (opt) =>
-                                            powertrain !== "electric" ||
-                                            !["Engine Oil and Filter", "Transmission Fluid Change", "Engine Coolant Change"].includes(opt)
-                                    ).map((opt) => (
+                                    {serviceDropdownOptions.map((opt) => (
                                         <option key={opt} value={opt}>{opt}</option>
                                     ))}
                                 </select>
@@ -844,61 +891,84 @@ function MaintenanceHubContent() {
                             </div>
                         ) : (
                             <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
-                                {scheduled.map((item) => (
-                                    <div
-                                        key={`${item.part}-${item.last_service ?? "none"}`}
-                                        className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-                                    >
-                                        <div className="flex items-start justify-between gap-2">
-                                            <h4 className="font-bold text-slate-900">{item.part}</h4>
-                                            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${
-                                                item.status === "due"
-                                                    ? "bg-red-100 text-red-700"
-                                                    : item.status === "upcoming"
-                                                        ? "bg-emerald-100 text-emerald-700"
-                                                        : "bg-slate-100 text-slate-600"
-                                            }`}>
-                                                {item.status.replace("_", " ")}
-                                            </span>
+                                {scheduled.map((item) => {
+                                    const formattedLastDate = formatDateShort(item.last_service);
+                                    const formattedDueDate = formatDateShort(item.due_date);
+                                    const nextDueParts = [
+                                        item.due_mileage != null ? `${item.due_mileage.toLocaleString()} miles` : null,
+                                        formattedDueDate,
+                                    ].filter(Boolean);
+
+                                    return (
+                                        <div
+                                            key={`${item.part}-${item.last_service ?? "none"}`}
+                                            className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+                                        >
+                                            <div>
+                                                <div className="flex items-start justify-between gap-2">
+                                                    <h4 className="font-bold text-slate-900">{item.part}</h4>
+                                                    <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${
+                                                        item.status === "due"
+                                                            ? "bg-red-100 text-red-700"
+                                                            : item.status === "upcoming"
+                                                                ? "bg-emerald-100 text-emerald-700"
+                                                                : "bg-slate-100 text-slate-600"
+                                                    }`}>
+                                                        {item.status.replace("_", " ")}
+                                                    </span>
+                                                </div>
+
+                                                <p className="mt-1.5 text-xs text-slate-500">
+                                                    Last done: {formattedLastDate || item.last_service || "Not recorded"}
+                                                    {item.last_service_mileage != null ? ` (${item.last_service_mileage.toLocaleString()} mi)` : ""}
+                                                </p>
+
+                                                {nextDueParts.length > 0 && (
+                                                    <p className="mt-2 text-xs font-bold text-red-600">
+                                                        Next due: {nextDueParts.join(" or on ")}
+                                                    </p>
+                                                )}
+
+                                                <div className="mt-3 space-y-2 rounded-xl border border-slate-100 bg-slate-50/90 p-3 text-xs">
+                                                    <div>
+                                                        <span className="font-semibold uppercase tracking-wide text-slate-500">
+                                                            Next target:{" "}
+                                                        </span>
+                                                        <span className="font-semibold text-slate-900">
+                                                            {nextDueParts.length > 0
+                                                                ? `${nextDueParts.join(" or on ")}`
+                                                                : "Based on owner manual & recorded history"}
+                                                        </span>
+                                                    </div>
+                                                    {item.detail && (
+                                                        <p className="leading-relaxed text-slate-600">
+                                                            {item.detail}
+                                                        </p>
+                                                    )}
+                                                </div>
+                                            </div>
+
+                                            <div className="mt-4 flex items-center justify-between pt-2">
+                                                {item.source ? (
+                                                    <a href={item.source} target="_blank" rel="noreferrer" className="text-xs underline text-slate-500">
+                                                        Manufacturer guidance
+                                                    </a>
+                                                ) : <span />}
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setLastServiceTask(item.part);
+                                                        setLastServiceDate(new Date().toISOString().split("T")[0]);
+                                                        window.scrollTo({ top: 0, behavior: "smooth" });
+                                                    }}
+                                                    className="text-xs font-semibold text-[#001F3F] hover:underline"
+                                                >
+                                                    Update last done &rarr;
+                                                </button>
+                                            </div>
                                         </div>
-
-                                        <p className="mt-1.5 text-xs text-slate-500">
-                                            Last done: {item.last_service || "Not recorded"}
-                                            {item.last_service_mileage != null ? ` (${item.last_service_mileage.toLocaleString()} mi)` : ""}
-                                        </p>
-
-                                        {(item.due_mileage != null || item.due_date) && (
-                                            <p className="mt-2 text-xs font-semibold text-[#001F3F]">
-                                                Next due:{" "}
-                                                {[
-                                                    item.due_mileage != null ? `${item.due_mileage.toLocaleString()} miles` : null,
-                                                    item.due_date || null,
-                                                ].filter(Boolean).join(" or ")}
-                                            </p>
-                                        )}
-
-                                        <p className="mt-2 text-sm text-slate-600 leading-relaxed">{item.detail}</p>
-
-                                        <div className="mt-3 flex items-center justify-between">
-                                            {item.source ? (
-                                                <a href={item.source} target="_blank" rel="noreferrer" className="text-xs underline text-slate-500">
-                                                    Manufacturer guidance
-                                                </a>
-                                            ) : <span />}
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    setLastServiceTask(item.part);
-                                                    setLastServiceDate(new Date().toISOString().split("T")[0]);
-                                                    window.scrollTo({ top: 0, behavior: "smooth" });
-                                                }}
-                                                className="text-xs font-semibold text-[#001F3F] hover:underline"
-                                            >
-                                                Update last done &rarr;
-                                            </button>
-                                        </div>
-                                    </div>
-                                ))}
+                                    );
+                                })}
                             </div>
                         )}
                     </div>
@@ -930,7 +1000,11 @@ function MaintenanceHubContent() {
                             <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
                                 <h2 className="font-bold text-emerald-900">Recently serviced</h2>
                                 <p className="mt-1 text-sm text-emerald-800">Recorded recent service is shown for reference. The component model independently recalculates inspection priority from available history.</p>
-                                {recentlyServiced.map(item => <div key={item.part} className="mt-3 text-sm text-emerald-900"><strong>{item.part}</strong> — {item.service_date} · {item.mileage.toLocaleString()} miles</div>)}
+                                {recentlyServiced.map(item => (
+                                    <div key={item.part} className="mt-3 text-sm text-emerald-900">
+                                        <strong>{item.part}</strong> — {formatDateShort(item.service_date) || item.service_date} · {item.mileage.toLocaleString()} miles
+                                    </div>
+                                ))}
                             </div>
                         )}
                         {powertrain !== "unknown" && <p className="text-sm font-semibold capitalize text-slate-600">Powertrain: {powertrain}</p>}
@@ -938,12 +1012,14 @@ function MaintenanceHubContent() {
                             <details className="rounded-2xl border border-slate-200 bg-white p-5">
                                 <summary className="cursor-pointer font-semibold text-slate-900">Routine service history &amp; upcoming intervals</summary>
                                 <p className="mt-2 text-sm text-slate-500">Recorded services and manufacturer guidance, separate from predicted component wear.</p>
-                                {scheduled.filter(item => item.status !== "due" && (item.source || item.last_service)).map(item => <div key={item.part} className="mt-3 rounded-xl border border-slate-200 p-4">
-                                    <h3 className="font-semibold text-slate-900">{item.part}</h3>
-                                    {item.last_service && <p className="text-sm text-slate-600">Last service: {item.last_service}</p>}
-                                    <p className="text-sm text-slate-600">{item.detail}</p>
-                                    {item.source && <a href={item.source} target="_blank" rel="noreferrer" className="text-xs underline text-slate-500">Manufacturer guidance</a>}
-                                </div>)}
+                                {scheduled.filter(item => item.status !== "due" && (item.source || item.last_service)).map(item => (
+                                    <div key={item.part} className="mt-3 rounded-xl border border-slate-200 p-4">
+                                        <h3 className="font-semibold text-slate-900">{item.part}</h3>
+                                        {item.last_service && <p className="text-sm text-slate-600">Last service: {formatDateShort(item.last_service) || item.last_service}</p>}
+                                        <p className="text-sm text-slate-600">{item.detail}</p>
+                                        {item.source && <a href={item.source} target="_blank" rel="noreferrer" className="text-xs underline text-slate-500">Manufacturer guidance</a>}
+                                    </div>
+                                ))}
                             </details>
                         )}
                         {scheduled.some(item => item.status === "due") && (
