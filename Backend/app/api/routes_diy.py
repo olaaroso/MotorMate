@@ -22,8 +22,10 @@ from starlette.concurrency import run_in_threadpool
 
 
 
+from app.core.config import settings
 from app.core.database import db_instance
 from app.core.firebase_auth import require_firebase_user, require_matching_uid
+from app.services.notifications import create_notification
 
 
 router = APIRouter(
@@ -436,7 +438,7 @@ def serialize_public_listing(document: dict) -> dict:
 
 
 async def normalize_legacy_listing_availability(
-    tools_collection,
+        tools_collection,
 ):
     """
     Older versions of ToolDrop stored "rented" directly
@@ -588,8 +590,8 @@ async def list_listings(
 
 async def get_owner_listings(
 
-    owner_id: str,
-    current_user: dict = Depends(require_firebase_user),
+        owner_id: str,
+        current_user: dict = Depends(require_firebase_user),
 ):
 
     owner_id = require_matching_uid(owner_id, current_user)
@@ -689,7 +691,7 @@ async def get_owner_listings(
 
 async def get_listing(
 
-    listing_id: str,
+        listing_id: str,
 
 ):
     await reconcile_rentals()
@@ -824,8 +826,8 @@ async def get_listing(
 
 async def create_listing(
 
-    payload: DIYListingCreate,
-    current_user: dict = Depends(require_firebase_user),
+        payload: DIYListingCreate,
+        current_user: dict = Depends(require_firebase_user),
 ):
 
     owner_id = require_matching_uid(payload.owner_id, current_user)
@@ -925,12 +927,12 @@ async def create_listing(
 
 async def update_listing(
 
-    listing_id: str,
+        listing_id: str,
 
-    owner_id: str,
+        owner_id: str,
 
-    payload: DIYListingUpdate,
-    current_user: dict = Depends(require_firebase_user),
+        payload: DIYListingUpdate,
+        current_user: dict = Depends(require_firebase_user),
 ):
 
     owner_id = require_matching_uid(owner_id, current_user)
@@ -1120,10 +1122,10 @@ async def update_listing(
 
 async def delete_listing(
 
-    listing_id: str,
+        listing_id: str,
 
-    owner_id: str,
-    current_user: dict = Depends(require_firebase_user),
+        owner_id: str,
+        current_user: dict = Depends(require_firebase_user),
 ):
 
     owner_id = require_matching_uid(owner_id, current_user)
@@ -1251,8 +1253,8 @@ async def delete_listing(
 
 async def create_rental_request(
 
-    payload: RentalRequestCreate,
-    current_user: dict = Depends(require_firebase_user),
+        payload: RentalRequestCreate,
+        current_user: dict = Depends(require_firebase_user),
 ):
     await reconcile_rentals()
 
@@ -1287,7 +1289,7 @@ async def create_rental_request(
 
     if not ObjectId.is_valid(
 
-        payload.listing_id
+            payload.listing_id
 
     ):
 
@@ -1562,11 +1564,11 @@ async def create_rental_request(
 
         total_days = (
 
-            payload.end_date
+                             payload.end_date
 
-            - payload.start_date
+                             - payload.start_date
 
-        ).days + 1
+                     ).days + 1
 
 
 
@@ -1604,7 +1606,7 @@ async def create_rental_request(
 
             2,
 
-        )
+            )
 
 
 
@@ -1614,7 +1616,7 @@ async def create_rental_request(
 
             2,
 
-        )
+            )
 
 
 
@@ -1752,8 +1754,8 @@ async def create_rental_request(
 
 async def get_renter_rental_requests(
 
-    renter_id: str,
-    current_user: dict = Depends(require_firebase_user),
+        renter_id: str,
+        current_user: dict = Depends(require_firebase_user),
 ):
     await reconcile_rentals()
 
@@ -1878,8 +1880,8 @@ async def get_renter_rental_requests(
 
 async def get_owner_rental_requests(
 
-    owner_id: str,
-    current_user: dict = Depends(require_firebase_user),
+        owner_id: str,
+        current_user: dict = Depends(require_firebase_user),
 ):
     await reconcile_rentals()
 
@@ -1989,9 +1991,9 @@ async def get_owner_rental_requests(
 
 @router.patch("/rental-requests/{request_id}/approve")
 async def approve_rental_request(
-    request_id: str,
-    owner_id: str,
-    current_user: dict = Depends(require_firebase_user),
+        request_id: str,
+        owner_id: str,
+        current_user: dict = Depends(require_firebase_user),
 ):
     owner_id = require_matching_uid(owner_id, current_user)
     await reconcile_rentals()
@@ -2264,9 +2266,9 @@ async def approve_rental_request(
 
 @router.patch("/rental-requests/{request_id}/borrower-cancel")
 async def borrower_cancel_rental(
-    request_id: str,
-    renter_id: str,
-    current_user: dict = Depends(require_firebase_user),
+        request_id: str,
+        renter_id: str,
+        current_user: dict = Depends(require_firebase_user),
 ):
     renter_id = require_matching_uid(renter_id, current_user)
     if not ObjectId.is_valid(request_id):
@@ -2350,9 +2352,9 @@ async def borrower_cancel_rental(
 
 @router.patch("/rental-requests/{request_id}/cancel")
 async def cancel_rental(
-    request_id: str,
-    owner_id: str,
-    current_user: dict = Depends(require_firebase_user),
+        request_id: str,
+        owner_id: str,
+        current_user: dict = Depends(require_firebase_user),
 ):
     owner_id = require_matching_uid(owner_id, current_user)
     if not ObjectId.is_valid(request_id):
@@ -2540,8 +2542,8 @@ async def _notify_handoff(user_id: str, title: str, message: str) -> None:
 
 @router.patch("/rental-requests/{request_id}/pickup/owner")
 async def owner_confirm_pickup(
-    request_id: str, owner_id: str, payload: ConditionEvidence,
-    current_user: dict = Depends(require_firebase_user),
+        request_id: str, owner_id: str, payload: ConditionEvidence,
+        current_user: dict = Depends(require_firebase_user),
 ):
     owner_id = require_matching_uid(owner_id, current_user)
     await reconcile_rentals()
@@ -2575,8 +2577,8 @@ async def owner_confirm_pickup(
 
 @router.patch("/rental-requests/{request_id}/pickup/borrower")
 async def borrower_confirm_pickup(
-    request_id: str, renter_id: str, payload: ConditionEvidence,
-    current_user: dict = Depends(require_firebase_user),
+        request_id: str, renter_id: str, payload: ConditionEvidence,
+        current_user: dict = Depends(require_firebase_user),
 ):
     renter_id = require_matching_uid(renter_id, current_user)
     if not ObjectId.is_valid(request_id) or not renter_id.strip():
@@ -2600,8 +2602,8 @@ async def borrower_confirm_pickup(
 
 @router.patch("/rental-requests/{request_id}/return/borrower")
 async def borrower_request_return(
-    request_id: str, renter_id: str, payload: ReturnEvidence,
-    current_user: dict = Depends(require_firebase_user),
+        request_id: str, renter_id: str, payload: ReturnEvidence,
+        current_user: dict = Depends(require_firebase_user),
 ):
     renter_id = require_matching_uid(renter_id, current_user)
     await reconcile_rentals()
@@ -2632,8 +2634,8 @@ async def borrower_request_return(
 
 @router.patch("/rental-requests/{request_id}/return/owner")
 async def owner_confirm_return(
-    request_id: str, owner_id: str, payload: ConditionEvidence,
-    current_user: dict = Depends(require_firebase_user),
+        request_id: str, owner_id: str, payload: ConditionEvidence,
+        current_user: dict = Depends(require_firebase_user),
 ):
     owner_id = require_matching_uid(owner_id, current_user)
     if not ObjectId.is_valid(request_id) or not owner_id.strip():
@@ -2711,9 +2713,9 @@ class HandoffIssue(BaseModel):
 
 @router.patch("/rental-requests/{request_id}/pickup/undo-owner")
 async def undo_owner_pickup(
-    request_id: str,
-    owner_id: str,
-    current_user: dict = Depends(require_firebase_user),
+        request_id: str,
+        owner_id: str,
+        current_user: dict = Depends(require_firebase_user),
 ):
     owner_id = require_matching_uid(owner_id, current_user)
     if not ObjectId.is_valid(request_id) or not owner_id.strip():
@@ -2739,32 +2741,105 @@ async def undo_owner_pickup(
 
 @router.patch("/rental-requests/{request_id}/handoff/report")
 async def report_handoff_issue(
-    request_id: str,
-    role: str,
-    user_id: str,
-    payload: HandoffIssue,
-    current_user: dict = Depends(require_firebase_user),
+        request_id: str,
+        role: str,
+        user_id: str,
+        payload: HandoffIssue,
+        current_user: dict = Depends(require_firebase_user),
 ):
     user_id = require_matching_uid(user_id, current_user)
     if not ObjectId.is_valid(request_id) or role not in ("owner", "borrower") or not user_id.strip():
         raise HTTPException(400, "Invalid rental ID, role, or user ID.")
     rentals = get_rental_requests_collection()
     identity_field = "owner_id" if role == "owner" else "renter_id"
-    now = datetime.now(timezone.utc).isoformat()
+    now_dt = datetime.now(timezone.utc)
+    now = now_dt.isoformat()
+    reason_text = payload.reason.strip()
     updated = await rentals.find_one_and_update(
         {"_id": ObjectId(request_id), identity_field: user_id.strip(),
          "status": {"$in": ["pickup_pending", "active", "return_pending"]},
          "handoff_issue_open": {"$ne": True}},
         {"$set": {"handoff_issue_open": True,
-                  "handoff_issue": {"reported_by": role, "reason": payload.reason.strip(),
+                  "handoff_issue": {"reported_by": role, "reason": reason_text,
                                     "reported_at": now}}},
         return_document=True,
     )
     if not updated:
         raise HTTPException(409, "No eligible handoff to report or an issue is already open.")
+
     other = updated.get("renter_id" if role == "owner" else "owner_id", "")
-    await _notify_handoff(other, "Rental Handoff Problem Reported",
-                          f"A handoff problem was reported for {updated.get('tool_name','your tool')}. Review the rental details before proceeding.")
+    tool_name = updated.get("tool_name", "your tool")
+    await create_notification(
+        user_id=other,
+        title="Rental Handoff Problem Reported",
+        message=f"A handoff problem was reported for {tool_name}. Review the rental details before proceeding.",
+        destination="/rentals",
+    )
+
+    if db_instance.db is not None:
+        evidence_urls = [
+            url
+            for ev in (
+                updated.get("pickup_owner_evidence"),
+                updated.get("pickup_borrower_evidence"),
+                updated.get("return_borrower_evidence"),
+                updated.get("return_owner_evidence"),
+            )
+            if isinstance(ev, dict)
+            for url in (ev.get("photo_urls") or ([ev.get("photo_url")] if ev.get("photo_url") else []))
+            if url
+        ]
+        try:
+            await db_instance.db["support_tickets"].insert_one({
+                "reporter_uid": user_id.strip(),
+                "reporter_email": (current_user.get("email") or "").strip().lower(),
+                "source": "tool_rental",
+                "category": "Pickup / Drop-off Handoff Dispute",
+                "subject": f"Handoff issue ({role}): {tool_name}",
+                "description": reason_text,
+                "rental_id": str(updated["_id"]),
+                "tool_id": updated.get("listing_id"),
+                "tool_name": tool_name,
+                "appointment_id": None,
+                "other_party_uid": other or None,
+                "other_party_email": None,
+                "evidence_urls": evidence_urls,
+                "context": {
+                    "reported_by": role,
+                    "rental_status": updated.get("status"),
+                    "start_date": updated.get("start_date"),
+                    "end_date": updated.get("end_date"),
+                },
+                "status": "open",
+                "admin_notes": None,
+                "resolution_summary": None,
+                "follow_ups": [],
+                "created_at": now_dt,
+                "updated_at": now_dt,
+            })
+
+            admin_uids = set()
+            async for doc in db_instance.db["users"].find(
+                    {
+                        "$or": [
+                            {"role": "admin"},
+                            {"email": {"$in": list(settings.admin_emails)}},
+                        ]
+                    },
+                    {"uid": 1},
+            ):
+                if doc.get("uid"):
+                    admin_uids.add(str(doc["uid"]))
+            for admin_uid in admin_uids:
+                await create_notification(
+                    user_id=admin_uid,
+                    title="New Rental Dispute Submitted",
+                    message=f"Handoff issue reported for {tool_name}: {reason_text[:120]}",
+                    destination="/admin",
+                )
+        except Exception:
+            pass
+
     return {"request": serialize_mongo_document(updated)}
 
 
@@ -2775,9 +2850,9 @@ async def report_handoff_issue(
 
 @router.patch("/rental-requests/{request_id}/reject")
 async def reject_rental_request(
-    request_id: str,
-    owner_id: str,
-    current_user: dict = Depends(require_firebase_user),
+        request_id: str,
+        owner_id: str,
+        current_user: dict = Depends(require_firebase_user),
 ):
     owner_id = require_matching_uid(owner_id, current_user)
     if not ObjectId.is_valid(request_id):
@@ -2931,10 +3006,10 @@ def _qr_digest(token: str) -> str:
 
 @router.post("/rental-requests/{request_id}/qr-session")
 async def create_qr_upload_session(
-    request_id: str,
-    payload: CreateQRSessionPayload,
-    response: Response,
-    current_user: dict = Depends(require_firebase_user),
+        request_id: str,
+        payload: CreateQRSessionPayload,
+        response: Response,
+        current_user: dict = Depends(require_firebase_user),
 ):
     uid = require_matching_uid(payload.actor_id, current_user)
     if not ObjectId.is_valid(request_id):
@@ -2984,7 +3059,7 @@ async def _qr_session(token: str, *, include_evidence: bool = False):
 async def get_qr_upload_session(token: str, response: Response):
     stage, _, query, rental, session = await _qr_session(token)
     if not session["completed"] and not await get_rental_requests_collection().find_one(
-        {**query, **_qr_stage_filter(stage, session["uid"])}, {"_id": 1}
+            {**query, **_qr_stage_filter(stage, session["uid"])}, {"_id": 1}
     ):
         raise HTTPException(409, "This handoff photo slot is no longer open.")
     response.headers["Cache-Control"] = "no-store"

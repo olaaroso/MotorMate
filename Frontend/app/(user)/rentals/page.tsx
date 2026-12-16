@@ -10,11 +10,14 @@ import {
     ClipboardCheck,
     Clock,
     CreditCard,
+    Flag,
+    ImagePlus,
     Loader2,
     Package,
     Receipt,
     Search,
     ShieldCheck,
+    X,
     XCircle,
 } from "lucide-react";
 import { auth } from "@/lib/firebase";
@@ -23,6 +26,7 @@ import RentalExtensionControls from "../../../components/RentalExtensionControls
 import RentalHandoffInstructions from "@/components/RentalHandoffInstructions";
 import RentalConditionReport from "../../../components/RentalConditionReport";
 import RentalMessages from "@/components/RentalMessages";
+import QRHandoffButton, { type HandoffStage } from "../../../components/QRHandoffButton";
 
 type Status =
     | "pending"
@@ -68,13 +72,27 @@ type Rental = {
         additional_cost?: number;
     };
     pickup_owner_evidence?: { photo_url?: string; notes?: string };
-    pickup_borrower_evidence?: { photo_url?: string; notes?: string };
-    return_borrower_evidence?: { photo_url?: string; notes?: string };
+    pickup_borrower_evidence?: { photo_url?: string; photo_urls?: string[]; notes?: string };
+    return_borrower_evidence?: { photo_url?: string; photo_urls?: string[]; notes?: string };
     return_owner_evidence?: { photo_url?: string; notes?: string };
     pickup_owner_confirmed_at?: string;
     pickup_borrower_confirmed_at?: string;
     return_borrower_submitted_at?: string;
     return_owner_confirmed_at?: string;
+};
+
+type UserTicket = {
+    id: string;
+    source: string;
+    category: string;
+    subject: string;
+    description: string;
+    tool_name?: string | null;
+    rental_id?: string | null;
+    status: "open" | "in_review" | "resolved" | "closed";
+    resolution_summary?: string | null;
+    follow_ups?: { author_email?: string; message: string; created_at: string }[];
+    created_at?: string;
 };
 
 const API = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
@@ -174,8 +192,29 @@ function getPaymentBadge(r: Rental) {
     };
 }
 
+async function uploadToCloudinary(file: File): Promise<string> {
+    const cloud = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
+    const preset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET;
+    if (!cloud || !preset) {
+        throw new Error("Image uploads are not configured.");
+    }
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("upload_preset", preset);
+    const res = await fetch(
+        `https://api.cloudinary.com/v1_1/${encodeURIComponent(cloud)}/image/upload`,
+        { method: "POST", body: formData }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.secure_url) {
+        throw new Error(data.error?.message || "Image upload failed.");
+    }
+    return String(data.secure_url);
+}
+
 export default function MyRentalsPage() {
     const [rentals, setRentals] = useState<Rental[]>([]);
+    const [myTickets, setMyTickets] = useState<UserTicket[]>([]);
     const [loading, setLoading] = useState(true);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
@@ -183,20 +222,40 @@ export default function MyRentalsPage() {
     const [toCancel, setToCancel] = useState<Rental | null>(null);
     const [openThreadId, setOpenThreadId] = useState<string | null>(null);
 
+    // Issue / Dispute reporting state
+    const [issueRental, setIssueRental] = useState<Rental | null>(null);
+    const [issueCategory, setIssueCategory] = useState("Tool Condition / Malfunction");
+    const [issueSubject, setIssueSubject] = useState("");
+    const [issueDescription, setIssueDescription] = useState("");
+    const [uploadedPhotos, setUploadedPhotos] = useState<string[]>([]);
+    const [uploadingPhoto, setUploadingPhoto] = useState(false);
+    const [issueBusy, setIssueBusy] = useState(false);
+    const [issueError, setIssueError] = useState("");
+
     const now = today();
     const load = useCallback(async () => {
         const u = auth.currentUser;
         if (!u) {
             setRentals([]);
+            setMyTickets([]);
             return;
         }
-        const res = await authenticatedFetch(
-            `${API}/api/diy/rental-requests/renter/${encodeURIComponent(u.uid)}`,
-            { cache: "no-store" }
-        );
+        const [res, ticketsRes] = await Promise.all([
+            authenticatedFetch(
+                `${API}/api/diy/rental-requests/renter/${encodeURIComponent(u.uid)}`,
+                { cache: "no-store" }
+            ),
+            authenticatedFetch(`${API}/api/admin/tickets/mine`, { cache: "no-store" }),
+        ]);
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.detail || "Failed to load rentals.");
         setRentals(Array.isArray(data.results) ? data.results : []);
+
+        if (ticketsRes.ok) {
+            const tData = await ticketsRes.json().catch(() => ({}));
+            const list: UserTicket[] = Array.isArray(tData.tickets) ? tData.tickets : [];
+            setMyTickets(list.filter((t) => t.source === "tool_rental" || Boolean(t.rental_id)));
+        }
     }, []);
 
     useEffect(() => {
@@ -205,6 +264,7 @@ export default function MyRentalsPage() {
             if (!u) {
                 if (live) {
                     setRentals([]);
+                    setMyTickets([]);
                     setLoading(false);
                 }
                 return;
@@ -214,13 +274,27 @@ export default function MyRentalsPage() {
                 setError("");
             }
             try {
-                const r = await authenticatedFetch(
-                    `${API}/api/diy/rental-requests/renter/${encodeURIComponent(u.uid)}`,
-                    { cache: "no-store" }
-                );
+                const [r, ticketsRes] = await Promise.all([
+                    authenticatedFetch(
+                        `${API}/api/diy/rental-requests/renter/${encodeURIComponent(u.uid)}`,
+                        { cache: "no-store" }
+                    ),
+                    authenticatedFetch(`${API}/api/admin/tickets/mine`, { cache: "no-store" }),
+                ]);
                 const data = await r.json().catch(() => ({}));
                 if (!r.ok) throw new Error(data.detail || "Failed to load rentals.");
-                if (live) setRentals(Array.isArray(data.results) ? data.results : []);
+                if (live) {
+                    setRentals(Array.isArray(data.results) ? data.results : []);
+                    if (ticketsRes.ok) {
+                        const tData = await ticketsRes.json().catch(() => ({}));
+                        const list: UserTicket[] = Array.isArray(tData.tickets)
+                            ? tData.tickets
+                            : [];
+                        setMyTickets(
+                            list.filter((t) => t.source === "tool_rental" || Boolean(t.rental_id))
+                        );
+                    }
+                }
             } catch (e) {
                 if (live)
                     setError(
@@ -270,6 +344,160 @@ export default function MyRentalsPage() {
             setError(e instanceof Error ? e.message : "Cancellation failed");
         } finally {
             setBusy(false);
+        }
+    };
+
+    const openIssueModal = (r: Rental) => {
+        setIssueRental(r);
+        setIssueCategory("Tool Condition / Malfunction");
+        setIssueSubject(`Issue with ${r.tool_name}`);
+        setIssueDescription("");
+        setUploadedPhotos([]);
+        setIssueError("");
+    };
+
+    const handleAttachImageFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        if (!file.type.startsWith("image/")) {
+            setIssueError("Please choose an image file.");
+            return;
+        }
+        setUploadingPhoto(true);
+        setIssueError("");
+        try {
+            const url = await uploadToCloudinary(file);
+            setUploadedPhotos((prev) => [...prev, url]);
+        } catch (err) {
+            setIssueError(err instanceof Error ? err.message : "Image upload failed.");
+        } finally {
+            setUploadingPhoto(false);
+            e.target.value = "";
+        }
+    };
+
+    const qrStageForRental = (r: Rental): HandoffStage | null => {
+        const hasPickupPhoto = Boolean(
+            r.pickup_borrower_evidence?.photo_url ||
+            r.pickup_borrower_evidence?.photo_urls?.length
+        );
+        const hasReturnPhoto = Boolean(
+            r.return_borrower_evidence?.photo_url ||
+            r.return_borrower_evidence?.photo_urls?.length
+        );
+        if (r.status === "pickup_pending" && !hasPickupPhoto) {
+            return "pickup_borrower";
+        }
+        if (r.status === "active" && !hasReturnPhoto) {
+            return "return_borrower";
+        }
+        return null;
+    };
+
+    const syncRentalEvidenceIntoReport = async () => {
+        await load();
+        if (!issueRental) return;
+        const u = auth.currentUser;
+        if (!u) return;
+        const res = await authenticatedFetch(
+            `${API}/api/diy/rental-requests/renter/${encodeURIComponent(u.uid)}`,
+            { cache: "no-store" }
+        );
+        const data = await res.json().catch(() => ({}));
+        const fresh = (Array.isArray(data.results) ? data.results : []).find(
+            (item: Rental) => item.id === issueRental.id
+        );
+        if (fresh) {
+            setIssueRental(fresh);
+            const evUrls = [
+                ...(fresh.pickup_borrower_evidence?.photo_urls || []),
+                fresh.pickup_borrower_evidence?.photo_url,
+                ...(fresh.return_borrower_evidence?.photo_urls || []),
+                fresh.return_borrower_evidence?.photo_url,
+            ].filter((x): x is string => Boolean(x));
+            setUploadedPhotos((prev) => [...new Set([...prev, ...evUrls])]);
+        }
+    };
+
+    const submitToolIssue = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!issueRental || issueBusy) return;
+        const u = auth.currentUser;
+        if (!u) {
+            setIssueError("Please sign in to report an issue.");
+            return;
+        }
+        if (issueSubject.trim().length < 3) {
+            setIssueError("Please enter a short summary of the issue.");
+            return;
+        }
+        if (issueDescription.trim().length < 10) {
+            setIssueError("Please provide at least 10 characters describing what happened.");
+            return;
+        }
+
+        const evidenceUrls = [
+            ...uploadedPhotos,
+            issueRental.pickup_owner_evidence?.photo_url,
+            issueRental.pickup_borrower_evidence?.photo_url,
+            ...(issueRental.pickup_borrower_evidence?.photo_urls || []),
+            issueRental.return_borrower_evidence?.photo_url,
+            ...(issueRental.return_borrower_evidence?.photo_urls || []),
+            issueRental.return_owner_evidence?.photo_url,
+        ].filter((url): url is string => Boolean(url));
+
+        setIssueBusy(true);
+        setIssueError("");
+        try {
+            const res = await authenticatedFetch(`${API}/api/admin/tickets`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    source: "tool_rental",
+                    category: issueCategory,
+                    subject: issueSubject.trim(),
+                    description: issueDescription.trim(),
+                    rental_id: issueRental.id,
+                    tool_id: issueRental.listing_id,
+                    tool_name: issueRental.tool_name,
+                    other_party_uid: issueRental.owner_id,
+                    evidence_urls: [...new Set(evidenceUrls)],
+                    context: {
+                        rental_status: issueRental.status,
+                        start_date: issueRental.start_date,
+                        end_date: issueRental.end_date,
+                        renter_name: issueRental.renter_name,
+                        seller_name: issueRental.seller_name,
+                        deposit: issueRental.deposit,
+                        deposit_status: issueRental.deposit_status,
+                        handoff_issue: issueRental.handoff_issue || null,
+                        pickup_owner_notes: issueRental.pickup_owner_evidence?.notes || null,
+                        pickup_borrower_notes: issueRental.pickup_borrower_evidence?.notes || null,
+                        return_borrower_notes: issueRental.return_borrower_evidence?.notes || null,
+                        return_owner_notes: issueRental.return_owner_evidence?.notes || null,
+                    },
+                }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                throw new Error(
+                    typeof data.detail === "string"
+                        ? data.detail
+                        : "Could not submit issue report."
+                );
+            }
+            setIssueRental(null);
+            setUploadedPhotos([]);
+            setSuccess(
+                `Issue reported for ${issueRental.tool_name}. An admin and the involved party will be notified.`
+            );
+            await load();
+        } catch (err) {
+            setIssueError(
+                err instanceof Error ? err.message : "Failed to submit issue report."
+            );
+        } finally {
+            setIssueBusy(false);
         }
     };
 
@@ -336,21 +564,21 @@ export default function MyRentalsPage() {
                             </div>
 
                             <div className="flex flex-col items-end gap-2">
-                <span
-                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ${badge.className}`}
-                >
-                  <StatusIcon size={13} />
-                    {overdue
-                        ? "Overdue — Tool Not Yet Confirmed Returned"
-                        : statusLabel[r.status]}
-                </span>
+                                <span
+                                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ${badge.className}`}
+                                >
+                                    <StatusIcon size={13} />
+                                    {overdue
+                                        ? "Overdue — Tool Not Yet Confirmed Returned"
+                                        : statusLabel[r.status]}
+                                </span>
 
                                 <span
                                     className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${payBadge.className}`}
                                 >
-                  <ShieldCheck size={13} />
+                                    <ShieldCheck size={13} />
                                     {payBadge.label}
-                </span>
+                                </span>
                             </div>
                         </div>
 
@@ -375,14 +603,14 @@ export default function MyRentalsPage() {
                         {/* Authorization / Billing Reference Strip */}
                         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3.5 py-2.5 text-xs text-slate-600">
                             <div className="flex flex-wrap items-center gap-3">
-                <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
-                  <CreditCard size={14} className="text-[#001F3F]" />
-                    {r.card_brand || "Card"} •••• {r.card_last4 || "4242"}
-                </span>
+                                <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
+                                    <CreditCard size={14} className="text-[#001F3F]" />
+                                    {r.card_brand || "Card"} •••• {r.card_last4 || "4242"}
+                                </span>
                                 {r.authorization_ref && (
                                     <span className="font-mono text-slate-500">
-                    Ref: {r.authorization_ref}
-                  </span>
+                                        Ref: {r.authorization_ref}
+                                    </span>
                                 )}
                             </div>
 
@@ -441,9 +669,19 @@ export default function MyRentalsPage() {
                             onUpdate={load}
                         />
 
-                        {eligible(r) && (
-                            <div className="mt-4 flex justify-end border-t pt-4">
+                        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+                            <button
+                                type="button"
+                                onClick={() => openIssueModal(r)}
+                                className="inline-flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-800 transition hover:bg-amber-100"
+                            >
+                                <Flag size={15} />
+                                Report an issue with the tool
+                            </button>
+
+                            {eligible(r) && (
                                 <button
+                                    type="button"
                                     onClick={() => {
                                         setError("");
                                         setToCancel(r);
@@ -455,8 +693,8 @@ export default function MyRentalsPage() {
                                         ? "Cancel Request"
                                         : "Cancel Reservation"}
                                 </button>
-                            </div>
-                        )}
+                            )}
+                        </div>
                     </div>
                 </div>
             </article>
@@ -471,8 +709,8 @@ export default function MyRentalsPage() {
                     <p className="mt-1 text-sm text-gray-500">{caption}</p>
                 </div>
                 <span className="rounded-full bg-gray-100 px-3 py-1 text-sm font-semibold">
-          {items.length}
-        </span>
+                    {items.length}
+                </span>
             </div>
             {items.length ? (
                 <div className="space-y-4">{items.map(card)}</div>
@@ -490,6 +728,8 @@ export default function MyRentalsPage() {
         { name: "In progress", count: groups.current.length, Icon: Package },
         { name: "History", count: groups.history.length, Icon: CheckCircle2 },
     ];
+
+    const activeQrStage = issueRental ? qrStageForRental(issueRental) : null;
 
     return (
         <div className="mx-auto max-w-7xl p-4 sm:p-8">
@@ -577,6 +817,52 @@ export default function MyRentalsPage() {
                 </div>
             )}
 
+            {myTickets.length > 0 && (
+                <section className="mt-12">
+                    <h2 className="text-xl font-bold text-[#001F3F]">
+                        Reported Rental Issues &amp; Disputes
+                    </h2>
+                    <p className="mt-1 text-sm text-gray-500">
+                        Track admin review updates, follow-up notes, and resolutions.
+                    </p>
+                    <div className="mt-4 space-y-3">
+                        {myTickets.map((t) => (
+                            <div
+                                key={t.id}
+                                className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
+                            >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <h3 className="font-bold text-slate-900">{t.subject}</h3>
+                                    <span className="rounded-full bg-blue-50 px-3 py-0.5 text-xs font-semibold capitalize text-[#001F3F]">
+                                        {t.status.replace("_", " ")}
+                                    </span>
+                                </div>
+                                <p className="mt-1 text-xs text-slate-500">
+                                    {t.category} {t.tool_name ? `· ${t.tool_name}` : ""}
+                                </p>
+                                {t.resolution_summary && (
+                                    <p className="mt-2 rounded-xl bg-emerald-50 p-3 text-xs text-emerald-900">
+                                        <strong>Resolution:</strong> {t.resolution_summary}
+                                    </p>
+                                )}
+                                {t.follow_ups && t.follow_ups.length > 0 && (
+                                    <div className="mt-2 space-y-1.5">
+                                        {t.follow_ups.map((fu, i) => (
+                                            <p
+                                                key={i}
+                                                className="rounded-xl bg-slate-50 p-2.5 text-xs text-slate-700"
+                                            >
+                                                <strong>Admin follow-up:</strong> {fu.message}
+                                            </p>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        ))}
+                    </div>
+                </section>
+            )}
+
             {toCancel && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
                     <div
@@ -616,6 +902,185 @@ export default function MyRentalsPage() {
                             </button>
                         </div>
                     </div>
+                </div>
+            )}
+
+            {issueRental && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+                    <form
+                        onSubmit={submitToolIssue}
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="issue-modal-title"
+                        className="viewport-panel relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-xl"
+                    >
+                        <button
+                            type="button"
+                            onClick={() => setIssueRental(null)}
+                            className="absolute right-4 top-4 rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                            aria-label="Close"
+                        >
+                            <X size={18} />
+                        </button>
+
+                        <div className="flex items-center gap-2 text-amber-700">
+                            <Flag size={20} />
+                            <h2 id="issue-modal-title" className="text-xl font-bold text-[#001F3F]">
+                                Report an Issue with the Tool
+                            </h2>
+                        </div>
+
+                        <p className="mt-2 text-xs text-slate-500">
+                            Rental: <strong>{issueRental.tool_name}</strong> · Owner:{" "}
+                            <strong>{issueRental.seller_name}</strong> ({fmt(issueRental.start_date)} –{" "}
+                            {fmt(issueRental.end_date)})
+                        </p>
+
+                        <div className="mt-4 space-y-4">
+                            <div>
+                                <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">
+                                    Issue Category
+                                </label>
+                                <select
+                                    value={issueCategory}
+                                    onChange={(e) => setIssueCategory(e.target.value)}
+                                    className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#001F3F]"
+                                >
+                                    <option value="Tool Condition / Malfunction">
+                                        Tool Condition / Malfunction
+                                    </option>
+                                    <option value="Missing Parts or Accessories">
+                                        Missing Parts or Accessories
+                                    </option>
+                                    <option value="Pickup / Drop-off Handoff Dispute">
+                                        Pickup / Drop-off Handoff Dispute
+                                    </option>
+                                    <option value="Deposit / Late Fee Dispute">
+                                        Deposit / Late Fee Dispute
+                                    </option>
+                                    <option value="Safety Concern">Safety Concern</option>
+                                </select>
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">
+                                    Summary
+                                </label>
+                                <input
+                                    type="text"
+                                    required
+                                    value={issueSubject}
+                                    onChange={(e) => setIssueSubject(e.target.value)}
+                                    placeholder="Brief summary of the tool or rental issue"
+                                    className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-[#001F3F]"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">
+                                    Details for Admin Review
+                                </label>
+                                <textarea
+                                    rows={3}
+                                    required
+                                    value={issueDescription}
+                                    onChange={(e) => setIssueDescription(e.target.value)}
+                                    placeholder="Describe what happened, when you noticed it, and any communication with the owner."
+                                    className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-[#001F3F]"
+                                />
+                            </div>
+
+                            {/* Upload Image + QR Code Photo Option */}
+                            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                                <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                                    Attach Photo Evidence
+                                </p>
+                                <p className="mt-0.5 text-xs text-slate-500">
+                                    Upload a photo from this device or scan a QR code with your phone.
+                                </p>
+
+                                <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">
+                                        {uploadingPhoto ? (
+                                            <Loader2 size={14} className="animate-spin" />
+                                        ) : (
+                                            <ImagePlus size={14} />
+                                        )}
+                                        {uploadingPhoto ? "Uploading..." : "Upload Image"}
+                                        <input
+                                            type="file"
+                                            accept="image/*"
+                                            onChange={handleAttachImageFile}
+                                            className="hidden"
+                                        />
+                                    </label>
+
+                                    {activeQrStage && auth.currentUser && (
+                                        <div className="[&>button]:mt-0">
+                                            <QRHandoffButton
+                                                rentalId={issueRental.id}
+                                                actorId={auth.currentUser.uid}
+                                                stage={activeQrStage}
+                                                label="Upload via QR"
+                                                onUploaded={() => void syncRentalEvidenceIntoReport()}
+                                            />
+                                        </div>
+                                    )}
+                                </div>
+
+                                {uploadedPhotos.length > 0 && (
+                                    <div className="mt-3 flex flex-wrap gap-2">
+                                        {uploadedPhotos.map((url, idx) => (
+                                            <div key={`${url}-${idx}`} className="relative h-16 w-16 overflow-hidden rounded-lg border bg-white">
+                                                <img
+                                                    src={url}
+                                                    alt={`Attachment ${idx + 1}`}
+                                                    className="h-full w-full object-cover"
+                                                />
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setUploadedPhotos((prev) =>
+                                                            prev.filter((_, i) => i !== idx)
+                                                        )
+                                                    }
+                                                    aria-label="Remove photo"
+                                                    className="absolute right-0.5 top-0.5 rounded-full bg-black/70 p-0.5 text-white"
+                                                >
+                                                    <X size={11} />
+                                                </button>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+
+                        {issueError && (
+                            <p role="alert" className="mt-3 text-sm font-medium text-red-600">
+                                {issueError}
+                            </p>
+                        )}
+
+                        <div className="mt-6 flex justify-end gap-3">
+                            <button
+                                type="button"
+                                disabled={issueBusy}
+                                onClick={() => setIssueRental(null)}
+                                className="rounded-xl border px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="submit"
+                                disabled={issueBusy || uploadingPhoto}
+                                className="inline-flex items-center gap-2 rounded-xl bg-[#001F3F] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#003366] disabled:opacity-50"
+                            >
+                                {issueBusy && <Loader2 size={15} className="animate-spin" />}
+                                {issueBusy ? "Submitting..." : "Submit Report"}
+                            </button>
+                        </div>
+                    </form>
                 </div>
             )}
         </div>

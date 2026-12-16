@@ -7,11 +7,18 @@ import {
     Car,
     ChevronDown,
     CircleHelp,
+    Flag,
     Hammer,
+    Loader2,
     Mail,
     ShieldCheck,
     Wrench,
+    X,
 } from "lucide-react";
+import { auth } from "@/lib/firebase";
+import { authenticatedFetch } from "@/lib/authenticatedFetch";
+
+const API = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 
 type FAQItem = {
     category: "Garage & Maintenance" | "Mechanics & Appointments" | "ToolDrop Rentals" | "Account & Security";
@@ -91,10 +98,77 @@ export default function HelpFaqPage() {
     const [selectedCategory, setSelectedCategory] = useState<string>("All");
     const [openIndex, setOpenIndex] = useState<number | null>(0);
 
+    // Report Issue / Contact Admin modal state
+    const [reportOpen, setReportOpen] = useState(false);
+    const [category, setCategory] = useState("General Support");
+    const [subject, setSubject] = useState("");
+    const [description, setDescription] = useState("");
+    const [submitting, setSubmitting] = useState(false);
+    const [formError, setFormError] = useState("");
+    const [submittedBanner, setSubmittedBanner] = useState("");
+
     const visibleFaqs =
         selectedCategory === "All"
             ? FAQS
             : FAQS.filter((item) => item.category === selectedCategory);
+
+    const handleSubmitReport = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (submitting) return;
+        const user = auth.currentUser;
+        if (!user) {
+            setFormError("Please sign in so an admin can track and follow up on your ticket.");
+            return;
+        }
+        if (subject.trim().length < 3) {
+            setFormError("Please enter a brief subject.");
+            return;
+        }
+        if (description.trim().length < 10) {
+            setFormError("Please describe your issue or question in at least 10 characters.");
+            return;
+        }
+
+        setSubmitting(true);
+        setFormError("");
+        setSubmittedBanner("");
+
+        try {
+            const res = await authenticatedFetch(`${API}/api/admin/tickets`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    source: "help_faq",
+                    category,
+                    subject: subject.trim(),
+                    description: description.trim(),
+                    context: {
+                        faq_category: selectedCategory,
+                    },
+                }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                throw new Error(
+                    typeof data.detail === "string"
+                        ? data.detail
+                        : "Could not submit your support ticket."
+                );
+            }
+            setReportOpen(false);
+            setSubject("");
+            setDescription("");
+            setSubmittedBanner(
+                "Your issue report has been submitted to the admin queue. An administrator will review it and follow up."
+            );
+        } catch (err) {
+            setFormError(
+                err instanceof Error ? err.message : "Failed to submit issue report."
+            );
+        } finally {
+            setSubmitting(false);
+        }
+    };
 
     return (
         <div className="min-h-screen bg-slate-50">
@@ -120,6 +194,15 @@ export default function HelpFaqPage() {
             </div>
 
             <div className="mx-auto max-w-5xl px-6 pb-12 pt-10">
+                {submittedBanner && (
+                    <div
+                        role="status"
+                        className="mb-6 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-medium text-emerald-800"
+                    >
+                        {submittedBanner}
+                    </div>
+                )}
+
                 {/* Category Filter */}
                 <div className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-2">
                     {CATEGORIES.map(({ name, icon: Icon }) => {
@@ -161,9 +244,9 @@ export default function HelpFaqPage() {
                                     className="flex w-full items-center justify-between gap-4 px-6 py-4 text-left transition hover:bg-slate-50"
                                 >
                                     <div>
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-blue-600">
-                      {faq.category}
-                    </span>
+                                        <span className="text-[11px] font-bold uppercase tracking-wider text-blue-600">
+                                            {faq.category}
+                                        </span>
                                         <h2 className="mt-0.5 text-base font-bold text-slate-900">
                                             {faq.question}
                                         </h2>
@@ -185,25 +268,139 @@ export default function HelpFaqPage() {
                     })}
                 </div>
 
-                {/* Contact / Feedback Banner */}
+                {/* Contact / Escalation Banner */}
                 <div className="mt-8 flex flex-col items-start justify-between gap-4 rounded-2xl border border-blue-100 bg-white p-6 shadow-xs sm:flex-row sm:items-center">
                     <div>
                         <h3 className="text-lg font-bold text-[#001F3F]">
                             Still have questions or spotted an issue?
                         </h3>
                         <p className="mt-1 text-sm text-slate-500">
-                            Send an email directly to the MotorMate development team.
+                            Submit an escalation ticket to an administrator or email the MotorMate development team.
                         </p>
                     </div>
-                    <a
-                        href={FEEDBACK_MAILTO}
-                        className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-[#001F3F] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#003366]"
-                    >
-                        <Mail size={16} />
-                        Email Team Feedback
-                    </a>
+                    <div className="flex flex-wrap items-center gap-3">
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setFormError("");
+                                setReportOpen(true);
+                            }}
+                            className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-[#001F3F] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#003366]"
+                        >
+                            <Flag size={15} />
+                            Report Issue / Contact Admin
+                        </button>
+                        <a
+                            href={FEEDBACK_MAILTO}
+                            className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-[#001F3F] transition hover:bg-slate-50"
+                        >
+                            <Mail size={16} />
+                            Email Team Feedback
+                        </a>
+                    </div>
                 </div>
             </div>
+
+            {reportOpen && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+                    <form
+                        onSubmit={handleSubmitReport}
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="help-report-title"
+                        className="relative w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl"
+                    >
+                        <button
+                            type="button"
+                            onClick={() => setReportOpen(false)}
+                            className="absolute right-4 top-4 rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                            aria-label="Close"
+                        >
+                            <X size={18} />
+                        </button>
+
+                        <h2 id="help-report-title" className="text-xl font-bold text-[#001F3F]">
+                            Report Issue / Contact Admin
+                        </h2>
+                        <p className="mt-1 text-xs text-slate-500">
+                            Creates a tracked ticket in the admin review queue so an admin can inspect details and follow up.
+                        </p>
+
+                        <div className="mt-4 space-y-4">
+                            <div>
+                                <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">
+                                    Topic / Category
+                                </label>
+                                <select
+                                    value={category}
+                                    onChange={(e) => setCategory(e.target.value)}
+                                    className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#001F3F]"
+                                >
+                                    <option value="General Support">General Support</option>
+                                    <option value="Garage & Maintenance">Garage &amp; Maintenance</option>
+                                    <option value="Mechanics & Appointments">Mechanics &amp; Appointments</option>
+                                    <option value="ToolDrop Rentals">ToolDrop Rentals</option>
+                                    <option value="Account & Security">Account &amp; Security</option>
+                                    <option value="Bug / Technical Issue">Bug / Technical Issue</option>
+                                </select>
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">
+                                    Subject
+                                </label>
+                                <input
+                                    type="text"
+                                    required
+                                    value={subject}
+                                    onChange={(e) => setSubject(e.target.value)}
+                                    placeholder="Short summary of what you need help with"
+                                    className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-[#001F3F]"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">
+                                    Details
+                                </label>
+                                <textarea
+                                    rows={4}
+                                    required
+                                    value={description}
+                                    onChange={(e) => setDescription(e.target.value)}
+                                    placeholder="Include any relevant rental ID, appointment ID, vehicle info, or steps to reproduce."
+                                    className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-[#001F3F]"
+                                />
+                            </div>
+                        </div>
+
+                        {formError && (
+                            <p role="alert" className="mt-3 text-sm font-medium text-red-600">
+                                {formError}
+                            </p>
+                        )}
+
+                        <div className="mt-6 flex justify-end gap-3">
+                            <button
+                                type="button"
+                                disabled={submitting}
+                                onClick={() => setReportOpen(false)}
+                                className="rounded-xl border px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="submit"
+                                disabled={submitting}
+                                className="inline-flex items-center gap-2 rounded-xl bg-[#001F3F] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#003366] disabled:opacity-50"
+                            >
+                                {submitting && <Loader2 size={15} className="animate-spin" />}
+                                {submitting ? "Submitting..." : "Submit Ticket"}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            )}
         </div>
     );
 }

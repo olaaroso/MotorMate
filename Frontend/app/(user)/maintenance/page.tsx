@@ -14,7 +14,6 @@ import {
     ChevronLeft,
     Info,
     Loader2,
-    Settings2,
     X,
     Wrench,
     Plus,
@@ -33,6 +32,9 @@ const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 
 interface ScheduledReplacement {
     last_service?: string | null;
+    last_service_mileage?: number | null;
+    due_mileage?: number | null;
+    due_date?: string | null;
     part: string;
     detail: string;
     status: string;
@@ -79,6 +81,17 @@ interface RecallItem {
     Remedy: string;
 }
 
+const RECURRING_SERVICE_OPTIONS = [
+    "Engine Oil and Filter",
+    "Tire Rotation",
+    "Brake Inspection",
+    "Brake Fluid Change",
+    "Wheel Alignment",
+    "Transmission Fluid Change",
+    "Engine Coolant Change",
+    "General Inspection",
+] as const;
+
 function getProTip(part: string) {
     const lowerPart = part.toLowerCase();
     if (lowerPart.includes("battery")) return "This estimate refers to the low-voltage battery, not the high-voltage traction battery. Replacement depends on battery condition and vehicle specifications.";
@@ -114,12 +127,21 @@ function MaintenanceHubContent() {
     const [recalls, setRecalls] = useState<RecallItem[]>([]);
     const [weatherAlert, setWeatherAlert] = useState<{ temp: number; message: string } | null>(null);
 
-    const [activeTab, setActiveTab] = useState<"Full Maintenance Info" | "Additional Info.">("Full Maintenance Info");
+    const [activeTab, setActiveTab] = useState<"Full Maintenance Info" | "Recurring Maintenance" | "Recalls">("Full Maintenance Info");
     const [activeModalVehicle, setActiveModalVehicle] = useState<ApiVehicle | null>(null);
     const [showQuestionnaire, setShowQuestionnaire] = useState(false);
     const [isBlurred, setIsBlurred] = useState(false);
     const [savingData, setSavingData] = useState(false);
     const [questionnaireError, setQuestionnaireError] = useState("");
+
+    const [lastServiceTask, setLastServiceTask] = useState<string>("Engine Oil and Filter");
+    const [lastServiceDate, setLastServiceDate] = useState<string>(
+        () => new Date().toISOString().split("T")[0]
+    );
+    const [lastServiceMileage, setLastServiceMileage] = useState<string>("");
+    const [savingLastService, setSavingLastService] = useState(false);
+    const [lastServiceError, setLastServiceError] = useState("");
+    const [lastServiceSuccess, setLastServiceSuccess] = useState("");
 
     const [climate, setClimate] = useState("Moderate");
     const [primaryUsage, setPrimaryUsage] = useState("Daily Commuting");
@@ -127,7 +149,15 @@ function MaintenanceHubContent() {
 
     useEffect(() => {
         setActiveTab("Full Maintenance Info");
+        setLastServiceError("");
+        setLastServiceSuccess("");
     }, [vehicleId]);
+
+    useEffect(() => {
+        if (vehicleDetails && lastServiceMileage === "") {
+            setLastServiceMileage(String(vehicleDetails.mileage ?? 0));
+        }
+    }, [vehicleDetails, lastServiceMileage]);
 
     useEffect(() => {
         const unsubscribe = onAuthStateChanged(auth, async (user) => {
@@ -252,6 +282,72 @@ function MaintenanceHubContent() {
         return () => unsubscribe();
     }, [vehicleId, autoOpenModal]);
 
+    const handleLogLastService = async (e: React.FormEvent) => {
+        e.preventDefault();
+        const user = auth.currentUser;
+        if (!user || !vehicleId) return;
+
+        if (!lastServiceDate) {
+            setLastServiceError("Please enter the date this service was last completed.");
+            return;
+        }
+
+        const parsedMileage = Number(lastServiceMileage);
+        if (Number.isNaN(parsedMileage) || parsedMileage < 0) {
+            setLastServiceError("Mileage must be 0 or greater.");
+            return;
+        }
+
+        setSavingLastService(true);
+        setLastServiceError("");
+        setLastServiceSuccess("");
+
+        try {
+            const createRes = await authenticatedFetch(`${apiUrl}/api/service-history`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    vehicle_id: vehicleId,
+                    owner_id: user.uid,
+                    record_type: "maintenance",
+                    title: lastServiceTask,
+                    service_date: lastServiceDate,
+                    mileage: parsedMileage,
+                    notes: `Last completed ${lastServiceTask} on ${lastServiceDate}.`,
+                }),
+            });
+
+            const createData = await createRes.json().catch(() => ({}));
+            if (!createRes.ok) {
+                throw new Error(
+                    typeof createData.detail === "string"
+                        ? createData.detail
+                        : "Could not save service record."
+                );
+            }
+
+            const refreshRes = await authenticatedFetch(
+                `${apiUrl}/api/predict/vehicle/${vehicleId}?owner_id=${encodeURIComponent(user.uid)}`
+            );
+            if (refreshRes.ok) {
+                const refreshed = await refreshRes.json();
+                setPredictions(refreshed.prediction?.upcoming_repairs || []);
+                setScheduled(refreshed.prediction?.scheduled_replacements || []);
+                setRecentlyServiced(refreshed.prediction?.recently_serviced || []);
+            }
+
+            setLastServiceSuccess(
+                `Logged ${lastServiceTask} on ${lastServiceDate} and updated recurring maintenance reminders.`
+            );
+        } catch (err) {
+            setLastServiceError(
+                err instanceof Error ? err.message : "Failed to save service history entry."
+            );
+        } finally {
+            setSavingLastService(false);
+        }
+    };
+
     const handleOpenQuestionnaire = (car: ApiVehicle) => {
         if (car.has_in_depth_data) {
             router.push(`/maintenance?vehicle=${car._id || car.id}`);
@@ -320,7 +416,7 @@ function MaintenanceHubContent() {
                     setPredictions(data.prediction?.upcoming_repairs || []);
                     setScheduled(data.prediction?.scheduled_replacements || []);
                     setForecastUnavailable(data.prediction?.forecast_available === false);
-                setUnassessedCount(data.prediction?.unassessed_count || 0);
+                    setUnassessedCount(data.prediction?.unassessed_count || 0);
                     setPowertrain(data.powertrain || data.prediction?.powertrain || "unknown");
                     setHasForecast(Boolean(data.prediction) && data.prediction.forecast_available !== false);
                     setRecentlyServiced(data.prediction?.recently_serviced || []);
@@ -344,7 +440,6 @@ function MaintenanceHubContent() {
             </div>
         );
     }
-
 
     if (!vehicleId) {
         return (
@@ -379,7 +474,6 @@ function MaintenanceHubContent() {
 
                             return (
                                 <div key={id} className="group relative flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:shadow-md">
-                                    {/* Top: Car Info */}
                                     <div className="flex items-center gap-4 border-b border-slate-100 bg-slate-50/50 p-5">
                                         <div className="h-16 w-24 shrink-0 overflow-hidden rounded-lg bg-white p-1 border border-slate-100 shadow-sm">
                                             <img
@@ -394,7 +488,6 @@ function MaintenanceHubContent() {
                                         </div>
                                     </div>
 
-                                    {/* Bottom: Blurred Maintenance Preview */}
                                     <div className="relative p-6 h-48">
                                         <div className="pointer-events-none select-none space-y-4 opacity-30 grayscale-[0.5] blur-[5px]">
                                             <div className="flex items-center justify-between">
@@ -409,7 +502,6 @@ function MaintenanceHubContent() {
                                             <div className="h-4 w-4/6 rounded bg-slate-300"></div>
                                         </div>
 
-                                        {/* Floating White Overlay Box */}
                                         <div className="absolute inset-0 flex flex-col items-center justify-center p-4">
                                             <div className="w-full rounded-xl border border-slate-100 bg-white/95 p-5 text-center shadow-lg backdrop-blur-md">
                                                 <div className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-full bg-blue-50 text-[#001F3F]">
@@ -435,7 +527,6 @@ function MaintenanceHubContent() {
                     </div>
                 )}
 
-                {/* GRID MODAL */}
                 {activeModalVehicle && (
                     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
                         <div className="relative viewport-panel w-full max-w-lg rounded-xl bg-white p-4 shadow-2xl sm:p-8">
@@ -511,7 +602,6 @@ function MaintenanceHubContent() {
         );
     }
 
-
     if (error) {
         return (
             <div className="mx-auto max-w-5xl px-5 py-9">
@@ -529,7 +619,6 @@ function MaintenanceHubContent() {
     return (
         <div className="mx-auto max-w-5xl px-5 py-7 sm:px-8 sm:py-9">
 
-            {/* HEADER - margin bumped to mb-10 for extra space */}
             <div className="mb-10 flex items-center justify-between">
                 <div>
                     <Link href="/maintenance" className="mb-3 inline-flex items-center gap-1 text-sm font-medium text-slate-500 hover:text-[#001F3F]">
@@ -539,7 +628,6 @@ function MaintenanceHubContent() {
                 </div>
             </div>
 
-            {/* VEHICLE OVERVIEW CARD & DRIVING PROFILE */}
             {vehicleDetails && (
                 <div className={`mb-8 grid grid-cols-1 gap-5 lg:grid-cols-12 transition-all duration-500 ${isBlurred ? "pointer-events-none select-none blur-[6px] grayscale-[0.5]" : ""}`}>
 
@@ -551,7 +639,6 @@ function MaintenanceHubContent() {
                                 className="h-full w-full object-contain"
                             />
                         </div>
-                        {/* min-w-0 forces the text to truncate cleanly rather than pushing the grid out */}
                         <div className="min-w-0 flex-1">
                             <h2 className="text-xl font-bold text-slate-900 truncate" title={`${vehicleDetails.year} ${vehicleDetails.make} ${vehicleDetails.model}`}>
                                 {vehicleDetails.year} {vehicleDetails.make} {vehicleDetails.model}
@@ -597,9 +684,10 @@ function MaintenanceHubContent() {
 
             {/* TABS */}
             <div className={`mb-6 flex gap-2 overflow-x-auto border-b border-slate-200 transition-all duration-500 ${isBlurred ? "pointer-events-none select-none blur-[6px] grayscale-[0.5]" : ""}`}>
-                {(["Full Maintenance Info", "Additional Info."] as const).map((tab) => (
+                {(["Full Maintenance Info", "Recurring Maintenance", "Recalls"] as const).map((tab) => (
                     <button
                         key={tab}
+                        type="button"
                         onClick={() => setActiveTab(tab)}
                         className={`whitespace-nowrap border-b-2 px-5 py-3 text-sm font-medium transition ${
                             activeTab === tab
@@ -613,14 +701,14 @@ function MaintenanceHubContent() {
             </div>
 
             {/* CONTENT AREA */}
-            {activeTab === "Additional Info." ? (
+            {activeTab === "Recalls" ? (
                 <div className={`transition-all duration-500 ${isBlurred ? "pointer-events-none select-none blur-[6px] grayscale-[0.5]" : ""}`}>
 
                     <div className="mb-5 flex items-center justify-between">
                         <h3 className="text-lg font-bold text-slate-900">Active Safety Recalls</h3>
                         <span className="rounded-full bg-red-100 px-3 py-1 text-xs font-bold text-red-700">
-              {recalls.length} records found
-            </span>
+                            {recalls.length} records found
+                        </span>
                     </div>
 
                     {recalls.length === 0 ? (
@@ -673,6 +761,146 @@ function MaintenanceHubContent() {
                             {powertrain === "hybrid" && <p className="text-sm"><strong>Hybrid drivetrain:</strong> Engine and electric components both need applicable maintenance; confirm engine fuel and design before ordering parts.</p>}
                             {powertrain === "unknown" && <p className="text-sm">Powertrain could not be verified. Set it in the garage before relying on engine-specific recommendations.</p>}
                         </div>
+                    </div>
+                </div>
+            ) : activeTab === "Recurring Maintenance" ? (
+                <div className={`space-y-6 transition-all duration-500 ${isBlurred ? "pointer-events-none select-none blur-[6px] grayscale-[0.5]" : ""}`}>
+                    <form
+                        onSubmit={handleLogLastService}
+                        className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
+                    >
+                        <h3 className="text-lg font-bold text-[#001F3F]">Log Last Completed Service</h3>
+                        <p className="mt-1 text-sm text-slate-500">
+                            Enter when a required service was last done (including the date) so it records in chronological history and sets reminders for upcoming maintenance.
+                        </p>
+
+                        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
+                            <div>
+                                <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">Service</label>
+                                <select
+                                    value={lastServiceTask}
+                                    onChange={(e) => setLastServiceTask(e.target.value)}
+                                    className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#001F3F]"
+                                >
+                                    {RECURRING_SERVICE_OPTIONS.filter(
+                                        (opt) =>
+                                            powertrain !== "electric" ||
+                                            !["Engine Oil and Filter", "Transmission Fluid Change", "Engine Coolant Change"].includes(opt)
+                                    ).map((opt) => (
+                                        <option key={opt} value={opt}>{opt}</option>
+                                    ))}
+                                </select>
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">Date Last Done</label>
+                                <input
+                                    type="date"
+                                    required
+                                    max={new Date().toISOString().split("T")[0]}
+                                    value={lastServiceDate}
+                                    onChange={(e) => setLastServiceDate(e.target.value)}
+                                    className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-[#001F3F]"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">Mileage at Service</label>
+                                <input
+                                    type="number"
+                                    min={0}
+                                    required
+                                    value={lastServiceMileage}
+                                    onChange={(e) => setLastServiceMileage(e.target.value)}
+                                    className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-[#001F3F]"
+                                />
+                            </div>
+                        </div>
+
+                        {lastServiceError && <p role="alert" className="mt-3 text-sm font-medium text-red-600">{lastServiceError}</p>}
+                        {lastServiceSuccess && <p className="mt-3 text-sm font-medium text-emerald-700">{lastServiceSuccess}</p>}
+
+                        <div className="mt-4 flex justify-end">
+                            <button
+                                type="submit"
+                                disabled={savingLastService}
+                                className="inline-flex items-center gap-2 rounded-xl bg-[#001F3F] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#003366] disabled:opacity-50"
+                            >
+                                {savingLastService ? <Loader2 size={16} className="animate-spin" /> : <Plus size={16} />}
+                                Save &amp; Set Reminder
+                            </button>
+                        </div>
+                    </form>
+
+                    <div>
+                        <h3 className="text-lg font-bold text-slate-900">Upcoming Recurring Maintenance</h3>
+                        <p className="mt-1 text-sm text-slate-500">
+                            Next due targets and recommended intervals based on your recorded service history.
+                        </p>
+
+                        {scheduled.length === 0 ? (
+                            <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">
+                                No recurring maintenance intervals available yet.
+                            </div>
+                        ) : (
+                            <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+                                {scheduled.map((item) => (
+                                    <div
+                                        key={`${item.part}-${item.last_service ?? "none"}`}
+                                        className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+                                    >
+                                        <div className="flex items-start justify-between gap-2">
+                                            <h4 className="font-bold text-slate-900">{item.part}</h4>
+                                            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${
+                                                item.status === "due"
+                                                    ? "bg-red-100 text-red-700"
+                                                    : item.status === "upcoming"
+                                                        ? "bg-emerald-100 text-emerald-700"
+                                                        : "bg-slate-100 text-slate-600"
+                                            }`}>
+                                                {item.status.replace("_", " ")}
+                                            </span>
+                                        </div>
+
+                                        <p className="mt-1.5 text-xs text-slate-500">
+                                            Last done: {item.last_service || "Not recorded"}
+                                            {item.last_service_mileage != null ? ` (${item.last_service_mileage.toLocaleString()} mi)` : ""}
+                                        </p>
+
+                                        {(item.due_mileage != null || item.due_date) && (
+                                            <p className="mt-2 text-xs font-semibold text-[#001F3F]">
+                                                Next due:{" "}
+                                                {[
+                                                    item.due_mileage != null ? `${item.due_mileage.toLocaleString()} miles` : null,
+                                                    item.due_date || null,
+                                                ].filter(Boolean).join(" or ")}
+                                            </p>
+                                        )}
+
+                                        <p className="mt-2 text-sm text-slate-600 leading-relaxed">{item.detail}</p>
+
+                                        <div className="mt-3 flex items-center justify-between">
+                                            {item.source ? (
+                                                <a href={item.source} target="_blank" rel="noreferrer" className="text-xs underline text-slate-500">
+                                                    Manufacturer guidance
+                                                </a>
+                                            ) : <span />}
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setLastServiceTask(item.part);
+                                                    setLastServiceDate(new Date().toISOString().split("T")[0]);
+                                                    window.scrollTo({ top: 0, behavior: "smooth" });
+                                                }}
+                                                className="text-xs font-semibold text-[#001F3F] hover:underline"
+                                            >
+                                                Update last done &rarr;
+                                            </button>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
                     </div>
                 </div>
             ) : (
@@ -754,15 +982,14 @@ function MaintenanceHubContent() {
                                             <div className="border-b border-slate-100 p-6">
                                                 <div className="flex flex-col sm:flex-row sm:items-start gap-8">
 
-                                                    {/* Left Column: Part Name & Cost */}
                                                     <div className="sm:w-[280px] shrink-0">
                                                         <div className="flex items-start gap-3">
                                                             <h2 className="text-2xl font-bold text-slate-900">{pred.part}</h2>
                                                             <span className={`inline-block rounded-full px-3 py-1.5 text-center text-[11px] font-bold leading-tight ${
                                                                 isHighRisk ? "bg-red-50 text-red-700" : isMedRisk ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-700"
                                                             }`}>
-                                {isHighRisk ? <>High<br/>Priority</> : isMedRisk ? <>Moderate<br/>Priority</> : <>Monitor<br/>Closely</>}
-                              </span>
+                                                                {isHighRisk ? <>High<br/>Priority</> : isMedRisk ? <>Moderate<br/>Priority</> : <>Monitor<br/>Closely</>}
+                                                            </span>
                                                         </div>
                                                         <p className="mt-4 text-sm text-slate-500">
                                                             Estimated replacement budget: <span className="font-bold text-slate-900">{repairCost(pred)}</span>
@@ -775,7 +1002,6 @@ function MaintenanceHubContent() {
                                                         </p>
                                                     </div>
 
-                                                    {/* Right Column: Wide Risk Bar */}
                                                     <div className="flex-1 w-full pt-1">
                                                         <p className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-400">Maintenance Score · {prob}/100</p>
                                                         <div className="h-3 w-full overflow-hidden rounded-full bg-slate-100 shadow-inner">
@@ -804,7 +1030,6 @@ function MaintenanceHubContent() {
                                     );
                                 })}
 
-                                {/* NEXT STEPS MECHANIC CTA TO FILL WHITESPACE */}
                                 {predictions.length > 0 && (
                                     <div className="mt-8 flex flex-col sm:flex-row items-center justify-between gap-6 rounded-2xl bg-[#001F3F] p-8 text-white shadow-lg">
                                         <div>
@@ -827,7 +1052,6 @@ function MaintenanceHubContent() {
                 </div>
             )}
 
-            {/* SINGLE PAGE QUESTIONNAIRE MODAL */}
             {showQuestionnaire && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
                     <div className="relative viewport-panel w-full max-w-lg rounded-xl bg-white p-4 shadow-2xl sm:p-8">

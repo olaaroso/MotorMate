@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api import (
+    routes_admin,
     routes_auth,
     routes_community,
     routes_diy,
@@ -80,8 +81,8 @@ app.add_middleware(
 
 @app.middleware("http")
 async def log_requests(
-    request: Request,
-    call_next,
+        request: Request,
+        call_next,
 ):
     path = request.url.path
     qr_link = path.startswith("/api/diy/qr-session/")
@@ -94,6 +95,7 @@ async def log_requests(
     return response
 
 
+app.include_router(routes_admin.router)
 app.include_router(routes_auth.router)
 app.include_router(routes_vin.router)
 app.include_router(routes_predict.router)
@@ -104,9 +106,9 @@ app.include_router(routes_rental_extensions.router)
 app.include_router(routes_tool_handoff.router)
 app.include_router(routes_service_history.router)
 app.include_router(routes_notifications.router,
-    prefix="/api/notifications",
-    tags=["Notifications"],
-)
+                   prefix="/api/notifications",
+                   tags=["Notifications"],
+                   )
 app.include_router(routes_service_requests.router)
 app.include_router(routes_service_request_messages.router)
 app.include_router(routes_rental_messages.router)

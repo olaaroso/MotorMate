@@ -1,21 +1,37 @@
 from datetime import datetime, timezone
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
+
+
+ADMIN_PERMISSIONS = {
+    "read:vehicles",
+    "read:predictions",
+    "write:listings",
+    "read:marketplace",
+    "write:mechanic_profile",
+    "manage:admin",
+    "manage:access_requests",
+    "manage:disputes",
+    "read:all_users",
+}
 
 
 class UserBase(BaseModel):
     name: str
     email: EmailStr
-    role: str = Field(..., description="Roles: consumer, diy, mechanic")
+    role: str = Field(..., description="Roles: personal, consumer, diy, mechanic, admin")
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
     @property
     def permissions(self) -> set[str]:
         role_permissions = {
+            "personal": {"read:vehicles", "read:predictions"},
             "consumer": {"read:vehicles", "read:predictions"},
+            "diy": {"read:vehicles", "write:listings", "read:marketplace"},
             "diy_peer": {"read:vehicles", "write:listings", "read:marketplace"},
             "mechanic": {"read:vehicles", "read:marketplace", "write:mechanic_profile"},
+            "admin": ADMIN_PERMISSIONS,
         }
         return role_permissions.get(self.role, {"read:vehicles"})
 
@@ -76,4 +92,39 @@ class DIYPeerProfile(UserBase):
     zip_code: str
     willing_to_assist: bool = True
     price_to_rent: float
-    price_to_buy: Optional[float]
+    price_to_buy: Optional[float] = None
+
+
+# --- Admin Access Requests & Dispute/Support Ticket Models ---
+
+
+class AdminAccessRequestCreate(BaseModel):
+    reason: str = Field(..., min_length=5, max_length=1000)
+    requester_name: Optional[str] = Field(default=None, max_length=120)
+
+
+class AdminAccessRequestReview(BaseModel):
+    decision: Literal["approved", "denied"]
+    admin_notes: Optional[str] = Field(default=None, max_length=1000)
+
+
+class SupportTicketCreate(BaseModel):
+    source: Literal["tool_rental", "help_faq"] = "help_faq"
+    category: str = Field(..., min_length=2, max_length=80)
+    subject: str = Field(..., min_length=3, max_length=200)
+    description: str = Field(..., min_length=10, max_length=4000)
+    rental_id: Optional[str] = None
+    tool_id: Optional[str] = None
+    tool_name: Optional[str] = None
+    appointment_id: Optional[str] = None
+    other_party_uid: Optional[str] = None
+    other_party_email: Optional[str] = None
+    evidence_urls: List[str] = Field(default_factory=list)
+    context: Dict[str, Any] = Field(default_factory=dict)
+
+
+class SupportTicketUpdate(BaseModel):
+    status: Optional[Literal["open", "in_review", "resolved", "closed"]] = None
+    admin_notes: Optional[str] = Field(default=None, max_length=4000)
+    resolution_summary: Optional[str] = Field(default=None, max_length=4000)
+    follow_up_message: Optional[str] = Field(default=None, max_length=2000)
