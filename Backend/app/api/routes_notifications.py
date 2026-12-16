@@ -1,4 +1,3 @@
-
 import re
 from datetime import datetime, timezone
 
@@ -18,6 +17,8 @@ ALLOWED_DESTINATIONS = (
     "/rentals",
     "/mechanic/requests",
     "/appointments",
+    "/admin",
+    "/help",
 )
 
 # Pages that can open one service request via ?request=<ObjectId>.
@@ -72,13 +73,13 @@ def get_destination(document: dict) -> str:
         return "/myTools"
 
     if title == "Rental Cancelled" and message.startswith(
-        "The borrower cancelled"
+            "The borrower cancelled"
     ):
         return "/myTools"
 
     if title in (
-        "Tool Pickup Confirmed",
-        "Tool Return Awaiting Confirmation",
+            "Tool Pickup Confirmed",
+            "Tool Return Awaiting Confirmation",
     ):
         return "/myTools"
 
@@ -114,9 +115,9 @@ def require_user_id(user_id: str) -> str:
 
 @router.get("/{user_id}")
 async def get_user_notifications(
-    user_id: str,
-    include_cleared: bool = Query(default=False),
-    current_user: dict = Depends(require_firebase_user),
+        user_id: str,
+        include_cleared: bool = Query(default=False),
+        current_user: dict = Depends(require_firebase_user),
 ):
     """
     Fetch a user's notifications, newest first.
@@ -142,8 +143,8 @@ async def get_user_notifications(
 
 @router.patch("/user/{user_id}/clear-all")
 async def clear_all_notifications(
-    user_id: str,
-    current_user: dict = Depends(require_firebase_user),
+        user_id: str,
+        current_user: dict = Depends(require_firebase_user),
 ):
     """Clear every visible notification for a user, keeping them in history."""
     user_id = require_matching_uid(user_id, current_user)
@@ -168,8 +169,8 @@ async def clear_all_notifications(
 
 @router.patch("/user/{user_id}/read-all")
 async def mark_all_notifications_as_read(
-    user_id: str,
-    current_user: dict = Depends(require_firebase_user),
+        user_id: str,
+        current_user: dict = Depends(require_firebase_user),
 ):
     """Mark all unread notifications for a user as read."""
     user_id = require_matching_uid(user_id, current_user)
@@ -193,9 +194,9 @@ async def mark_all_notifications_as_read(
 
 @router.patch("/{notification_id}/read")
 async def mark_notification_as_read(
-    notification_id: str,
-    user_id: str = Query(..., min_length=1),
-    current_user: dict = Depends(require_firebase_user),
+        notification_id: str,
+        user_id: str = Query(..., min_length=1),
+        current_user: dict = Depends(require_firebase_user),
 ):
     """Mark one of the user's notifications as read."""
     user_id = require_matching_uid(user_id, current_user)
@@ -222,9 +223,9 @@ async def mark_notification_as_read(
 
 @router.patch("/{notification_id}/clear")
 async def clear_notification(
-    notification_id: str,
-    user_id: str = Query(..., min_length=1),
-    current_user: dict = Depends(require_firebase_user),
+        notification_id: str,
+        user_id: str = Query(..., min_length=1),
+        current_user: dict = Depends(require_firebase_user),
 ):
     """Hide one notification from the normal view, keeping it in history."""
     user_id = require_matching_uid(user_id, current_user)

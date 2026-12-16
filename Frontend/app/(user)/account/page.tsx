@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   EmailAuthProvider,
@@ -20,13 +21,23 @@ import {
   MapPin,
   Phone,
   Save,
+  ShieldCheck,
   Trash2,
   Truck,
   User,
 } from "lucide-react";
 import { auth, db } from "@/lib/firebase";
+import { authenticatedFetch } from "@/lib/authenticatedFetch";
 
 const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+
+type AccessRequestItem = {
+  id: string;
+  status: "pending" | "approved" | "denied";
+  reason: string;
+  admin_notes?: string | null;
+  created_at?: string;
+};
 
 export default function AccountSettingsPage() {
   const router = useRouter();
@@ -63,6 +74,14 @@ export default function AccountSettingsPage() {
   const [deletingAccount, setDeletingAccount] = useState(false);
   const [deleteError, setDeleteError] = useState("");
 
+  // Admin Role & Access Request State
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [accessRequests, setAccessRequests] = useState<AccessRequestItem[]>([]);
+  const [accessReason, setAccessReason] = useState("");
+  const [submittingAccess, setSubmittingAccess] = useState(false);
+  const [accessMessage, setAccessMessage] = useState("");
+  const [accessError, setAccessError] = useState("");
+
   useEffect(() => {
     const close = (event: MouseEvent) => {
       if (photoMenuRef.current && !photoMenuRef.current.contains(event.target as Node)) {
@@ -94,6 +113,19 @@ export default function AccountSettingsPage() {
           setStreetAddress(d.streetAddress || "");
           setDefaultPickupInstructions(d.defaultPickupInstructions || "");
           setDefaultDropoffInstructions(d.defaultDropoffInstructions || "");
+        }
+
+        const [meRes, reqRes] = await Promise.all([
+          authenticatedFetch(`${apiUrl}/api/admin/me`),
+          authenticatedFetch(`${apiUrl}/api/admin/access-requests/mine`),
+        ]);
+        if (meRes.ok) {
+          const meData = await meRes.json();
+          setIsAdmin(Boolean(meData.is_admin));
+        }
+        if (reqRes.ok) {
+          const reqData = await reqRes.json();
+          setAccessRequests(Array.isArray(reqData.requests) ? reqData.requests : []);
         }
       } catch (e) {
         console.error("Failed to load account:", e);
@@ -172,6 +204,54 @@ export default function AccountSettingsPage() {
     }
   }
 
+  async function handleSubmitAccessRequest(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const user = auth.currentUser;
+    if (!user) return;
+    if (accessReason.trim().length < 5) {
+      setAccessError("Please provide a short reason (at least 5 characters).");
+      return;
+    }
+
+    setSubmittingAccess(true);
+    setAccessError("");
+    setAccessMessage("");
+
+    try {
+      const requesterName = `${firstName} ${lastName}`.trim() || user.email || "";
+      const res = await authenticatedFetch(`${apiUrl}/api/admin/access-requests`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          reason: accessReason.trim(),
+          requester_name: requesterName,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(
+            typeof data.detail === "string" ? data.detail : "Could not submit access request."
+        );
+      }
+      if (data.status === "already_admin") {
+        setIsAdmin(true);
+        setAccessMessage("Your account already has admin access.");
+      } else {
+        setAccessReason("");
+        setAccessMessage("Admin access request submitted. An administrator will review it.");
+        const refreshRes = await authenticatedFetch(`${apiUrl}/api/admin/access-requests/mine`);
+        if (refreshRes.ok) {
+          const refreshData = await refreshRes.json();
+          setAccessRequests(Array.isArray(refreshData.requests) ? refreshData.requests : []);
+        }
+      }
+    } catch (err) {
+      setAccessError(err instanceof Error ? err.message : "Failed to submit access request.");
+    } finally {
+      setSubmittingAccess(false);
+    }
+  }
+
   async function handleChangePassword(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const user = auth.currentUser;
@@ -247,6 +327,8 @@ export default function AccountSettingsPage() {
 
   const field = "mt-2 w-full rounded-xl border border-gray-300 bg-white px-4 py-3 outline-none focus:border-[#001F3F]";
   const initials = `${firstName.charAt(0)}${lastName.charAt(0)}`.toUpperCase() || "?";
+  const hasPendingRequest = accessRequests.some((r) => r.status === "pending");
+
   if (loading) return <div className="mx-auto max-w-5xl p-8 text-gray-500">Loading account...</div>;
 
   return (
@@ -438,6 +520,104 @@ export default function AccountSettingsPage() {
             </button>
           </div>
         </form>
+
+        {/* ADMIN ROLE & ACCESS REQUEST SECTION */}
+        <section className="mt-8 rounded-2xl border border-blue-100 bg-white p-6 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b pb-5">
+            <h2 className="flex items-center gap-3 text-xl font-bold text-[#001F3F]">
+              <ShieldCheck size={21} /> Admin Access &amp; Moderation
+            </h2>
+            {isAdmin && (
+                <Link
+                    href="/admin"
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#001F3F] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#003366]"
+                >
+                  Open Admin Console
+                </Link>
+            )}
+          </div>
+
+          {isAdmin ? (
+              <p className="mt-4 text-sm text-emerald-700 font-medium">
+                Your account has administrator privileges. You can review pending admin access requests and resolve rental disputes or support tickets in the Admin Console.
+              </p>
+          ) : (
+              <div className="mt-4 space-y-4">
+                <p className="text-sm text-gray-600">
+                  Need administrator permissions to review disputes or approve access requests? Submit a request below for an existing admin to approve.
+                </p>
+
+                {accessMessage && (
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-sm text-emerald-800">
+                      {accessMessage}
+                    </div>
+                )}
+                {accessError && (
+                    <div className="rounded-xl border border-red-200 bg-red-50 p-3.5 text-sm text-red-700">
+                      {accessError}
+                    </div>
+                )}
+
+                {!hasPendingRequest && (
+                    <form onSubmit={handleSubmitAccessRequest} className="space-y-3">
+                      <label className="block text-sm font-semibold text-gray-700">
+                        Reason for Admin Access
+                        <textarea
+                            rows={3}
+                            required
+                            value={accessReason}
+                            onChange={(e) => setAccessReason(e.target.value)}
+                            placeholder="Explain your role on the team or why you need admin access..."
+                            className={field}
+                        />
+                      </label>
+                      <div className="flex justify-end">
+                        <button
+                            type="submit"
+                            disabled={submittingAccess}
+                            className="inline-flex items-center gap-2 rounded-xl bg-[#001F3F] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#003366] disabled:opacity-60"
+                        >
+                          {submittingAccess && <Loader2 size={15} className="animate-spin" />}
+                          {submittingAccess ? "Submitting..." : "Request Admin Access"}
+                        </button>
+                      </div>
+                    </form>
+                )}
+
+                {accessRequests.length > 0 && (
+                    <div className="mt-4 space-y-2 border-t pt-4">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                        Your Access Request History
+                      </p>
+                      {accessRequests.map((req) => (
+                          <div
+                              key={req.id}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm"
+                          >
+                            <div>
+                              <p className="font-medium text-gray-800">{req.reason}</p>
+                              {req.admin_notes && (
+                                  <p className="mt-0.5 text-xs text-gray-500">Admin note: {req.admin_notes}</p>
+                              )}
+                            </div>
+                            <span
+                                className={`rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${
+                                    req.status === "approved"
+                                        ? "bg-emerald-100 text-emerald-700"
+                                        : req.status === "denied"
+                                            ? "bg-red-100 text-red-700"
+                                            : "bg-amber-100 text-amber-700"
+                                }`}
+                            >
+                        {req.status}
+                      </span>
+                          </div>
+                      ))}
+                    </div>
+                )}
+              </div>
+          )}
+        </section>
 
         {/* CHANGE PASSWORD SECTION */}
         <form onSubmit={handleChangePassword} className="mt-8 rounded-2xl border bg-white p-6 shadow-sm">

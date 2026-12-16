@@ -9,7 +9,16 @@ class Settings(BaseSettings):
     DATABASE_NAME: str = "car_repair_db"
     NOMINATIM_USER_AGENT: str = "MotorMate/1.0"
     FIREBASE_SERVICE_ACCOUNT_PATH: str = ""
+    ADMIN_EMAILS: str = ""
     CORS_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000"
+
+    @property
+    def admin_emails(self) -> set[str]:
+        return {
+            email.strip().lower()
+            for email in self.ADMIN_EMAILS.split(",")
+            if email.strip()
+        }
 
     @property
     def cors_origins(self) -> list[str]:
